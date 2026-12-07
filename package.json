@@ -1,0 +1,28 @@
+{
+  "name": "@xuguodong/pi-workbench",
+  "version": "0.1.0",
+  "description": "Local browser workbench and structured questions for Pi",
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["pi-package"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GuoDongdongdong/pi-workbench.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "engines": { "node": ">=22.19.0" },
+  "files": ["extensions/"],
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensions": ["extensions/web-chat.ts", "extensions/ask-user-question.ts"]
+  }
+}

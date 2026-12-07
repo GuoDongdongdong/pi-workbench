@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>可观测性 · Pi 工作台</title>
+  <link rel="icon" type="image/svg+xml" href="/pi-workbench.svg">
+  <link rel="stylesheet" href="/view.css">
+  <link rel="stylesheet" href="/observability.css">
+  <script src="/observability-view.js" type="module"></script>
+</head>
+<body class="observability">
+  <header class="topbar obs-topbar">
+    <a class="quiet disclosure-link primary-nav-link" href="/"><img class="workbench-icon" src="/pi-workbench.svg" width="32" height="32" alt="">返回工作台</a>
+    <nav class="obs-nav" aria-label="观测视图">
+      <a class="quiet disclosure-link" data-view="overview" href="/observability">总览</a>
+      <a class="quiet disclosure-link" data-view="sessions" href="?view=sessions">会话</a>
+      <a class="quiet disclosure-link" data-view="tools" href="?view=tools">工具</a>
+    </nav>
+  </header>
+  <main class="obs-main">
+    <div class="obs-heading">
+      <div><h1 id="obs-title">可观测性</h1><p id="obs-description">Pi 已采集的本机会话数据，涵盖所有项目。</p></div>
+      <div class="obs-controls">
+        <label id="obs-range-label">时间范围
+          <select id="obs-range">
+            <option value="1">最近 24 小时</option>
+            <option value="7" selected>最近 7 天</option>
+            <option value="14">最近 14 天</option>
+            <option value="all">全部保留记录</option>
+          </select>
+        </label>
+        <button id="obs-live" type="button" class="quiet" aria-pressed="true" disabled>自动刷新</button>
+        <button id="obs-refresh" type="button" class="quiet" disabled>立即刷新</button>
+      </div>
+    </div>
+    <p id="obs-status" role="status">正在连接观测服务…</p>
+    <div id="obs-content"></div>
+  </main>
+  <dialog id="obs-detail" aria-labelledby="obs-detail-title">
+    <div class="picker-header">
+      <h2 id="obs-detail-title">详情</h2>
+      <form method="dialog"><button type="submit" class="quiet" autofocus>关闭</button></form>
+    </div>
+    <div id="obs-detail-body"></div>
+  </dialog>
+</body>
+</html>
