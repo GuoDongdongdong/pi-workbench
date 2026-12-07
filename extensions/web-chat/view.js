@@ -13,6 +13,7 @@ import { createLiveUpdates } from "./live-updates.js";
 import { readLocalAccessToken } from "./local-access.js";
 import { renderMarkdown } from "./markdown-view.js";
 import { createModelPicker } from "./model-picker.js";
+import { createProjectView, projectHeaders, requestedDirectory } from "./project-view.js";
 import { createPromptHistory } from "./prompt-history.js";
 import { createQuestionView } from "./question-view.js";
 import { createQuotaView } from "./quota-view.js";
@@ -73,7 +74,7 @@ let token = rememberToken ? linkToken : await readLocalAccessToken();
 if (!token) {
   try { token = localStorage.getItem(storageKey) ?? ""; } catch { /* Browser storage may be disabled. */ }
 }
-const headers = { Authorization: `Bearer ${token}` };
+const headers = projectHeaders({ Authorization: `Bearer ${token}` }, requestedDirectory);
 const updateQuestion = createQuestionView(headers);
 const confirmRestart = createRestartView(headers);
 const confirmShare = createShareView(headers);
@@ -95,6 +96,7 @@ const promptHistory = createPromptHistory(promptInput, () => rows
   .map(({ message }) => message.blocks.filter(({ type }) => type === "text").map(({ text }) => text).join("\n"))
   .filter((text) => text.trim()));
 const drafts = new Map();
+const showProject = createProjectView(headers, () => !!promptHistory.draft() || [...drafts.values()].some(Boolean) || attachments.hasDrafts());
 const sessionFavorites = new Map();
 const jumpHistory = { entries: [null], cursor: 0 }; // null is the moving end of the conversation.
 let favorites = new Set();
@@ -848,7 +850,13 @@ async function refreshState() {
     if (requested && response.status === 404) {
       return await workspace.restore(requested);
     }
-    if (response.status === 403 || response.status === 503 || response.status === 409) {
+    if (response.status === 422) {
+      const { error: message } = await response.json();
+      connectionStatus = `${message} 请从顶部切换工作目录。`;
+      retry = false;
+      connected = false;
+      canSend = false;
+    } else if (response.status === 403 || response.status === 503 || response.status === 409) {
       retry = response.status !== 403;
       connectionStatus = retry ? "正在切换会话" : "无法连接本机工作台，请重新打开工作台地址";
       connected = false;
@@ -865,7 +873,11 @@ async function refreshState() {
           // Keep the fragment if this browser cannot remember the pairing.
         }
       }
-      workspace.restoreSelection();
+      if (state.workspace && state.cwd) {
+        showProject(state.cwd, state.defaultDirectory);
+        Object.assign(headers, projectHeaders({}, state.cwd));
+        workspace.restoreSelection(state.cwd, state.cwd === state.defaultDirectory);
+      }
       if (workspace.selected !== state.sessionId) return 0;
       followUpdates(state.sessionId);
       updateExtensions(state.sessionId);

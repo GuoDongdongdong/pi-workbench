@@ -11,8 +11,11 @@ export const sessionName = (session) => session.session_name || session.agent_na
 export function viewUrl(view, values = {}) {
   const params = new URLSearchParams();
   if (view !== "overview") params.set("view", view);
-  const range = new URLSearchParams(location.search).get("range");
-  if (range) params.set("range", range);
+  const page = new URLSearchParams(location.search);
+  for (const key of ["range", "cwd"]) {
+    const value = page.get(key);
+    if (value) params.set(key, value);
+  }
   for (const [key, value] of Object.entries(values)) if (value) params.set(key, value);
   return params.size ? `/observability?${params}` : "/observability";
 }

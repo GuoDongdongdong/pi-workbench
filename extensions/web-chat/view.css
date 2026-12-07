@@ -52,7 +52,7 @@ svg { width: 1.125rem; height: 1.125rem; flex: none; fill: none; stroke: current
 .disclosure::-webkit-details-marker { display: none; }
 .disclosure::after { content: ""; width: .34rem; height: .34rem; border-inline-end: 1.5px solid; border-block-end: 1.5px solid; transform: rotate(45deg); margin: -.18rem .15rem 0 .15rem; }
 details[open] > .disclosure::after { transform: rotate(225deg); margin-top: .2rem; }
-input[type="search"], .question-custom textarea, #tree-summary-instructions {
+input[type="search"], #project-directory, .question-custom textarea, #tree-summary-instructions {
   width: 100%; min-height: 2.75rem; border: 1px solid var(--line); border-radius: .65rem;
   padding: .55rem .7rem; background: var(--surface);
 }
@@ -61,6 +61,20 @@ input[type="search"], .question-custom textarea, #tree-summary-instructions {
 .topbar { position: sticky; inset-block-start: 0; z-index: 4; background: var(--chrome); border-block-end: 1px solid var(--line); }
 .top-row { display: flex; align-items: center; justify-content: space-between; gap: .45rem; padding: .35rem var(--gutter); }
 .workbench-icon { display: block; flex: none; }
+.project-heading { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+#switch-project { min-width: 0; max-width: 100%; text-align: start; font-size: .875rem; }
+#switch-project::after, .project-label { flex: none; }
+#switch-project::after { margin-block-start: -.18rem; }
+.project-label { color: var(--muted); }
+#project-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+#current-project-path { overflow-wrap: anywhere; }
+#project-feedback { color: var(--accent); }
+#project-feedback:empty { display: none; }
+@media (width <= 500px) {
+  body:not(.observability) .top-row { flex-wrap: wrap; }
+  .project-heading { flex-basis: 100%; }
+  .top-actions { margin-inline-start: auto; }
+}
 .primary-nav-link { gap: .45rem; }
 .empty-mark { display: block; color: var(--accent); font: 1.5rem/1 var(--mono); }
 #status { margin: 0; padding: .3rem .7rem; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }

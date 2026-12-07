@@ -4,6 +4,8 @@ import { loadSession, renderSession } from "./observability-session.js";
 import { bar, cost, count, duration, el, fields, link, section, sessionName, table, time, viewUrl } from "./observability-ui.js";
 
 const params = new URLSearchParams(location.search);
+const cwd = params.get("cwd");
+if (cwd) document.querySelector(".primary-nav-link").href = `/?${new URLSearchParams({ cwd })}`;
 const view = ["sessions", "tools", "session"].includes(params.get("view")) ? params.get("view") : "overview";
 const session = params.get("session");
 const content = document.querySelector("#obs-content");

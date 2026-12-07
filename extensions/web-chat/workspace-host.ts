@@ -7,7 +7,8 @@ import { deleteConflict, savedSessionVersion, unlinkSessionFile } from "./delete
 import { appendPromptVersion, editPromptConflict, selectPromptVersion } from "./edit-prompt.ts";
 import { createFileMentionSearch } from "./file-mentions.ts";
 import { pairBrowser } from "./pairing.ts";
-import { startServer, type WorkspaceRoutes } from "./server.ts";
+import { directoryKey, validateDirectory } from "./project-directory.mjs";
+import { startServer, type WorkspaceHostRoutes, type WorkspaceRoutes } from "./server.ts";
 import { createWorkspaceWorker } from "./workspace-worker.ts";
 
 export default function workspaceExtension(pi: ExtensionAPI) {
@@ -15,7 +16,7 @@ export default function workspaceExtension(pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		try {
 			const workbench = createWorkspace(ctx, () => ctx.ui.notify("PI_WORKSPACE_RESTART", "info"));
-			const routes: WorkspaceRoutes = process.env.PI_WORKSPACE_EXIT_WITH_BROWSER === "1"
+			const routes: WorkspaceHostRoutes = process.env.PI_WORKSPACE_EXIT_WITH_BROWSER === "1"
 				? { ...workbench.routes, browserPresence: (open) => ctx.ui.notify(open ? "PI_WORKSPACE_BROWSER_OPEN" : "PI_WORKSPACE_BROWSER_CLOSED", "info") }
 				: workbench.routes;
 			const server = await startServer(await pairBrowser(), routes);
@@ -29,16 +30,44 @@ export default function workspaceExtension(pi: ExtensionAPI) {
 	pi.on("session_shutdown", async () => { await stop?.(); });
 }
 
-function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
+export function createWorkspace(ctx: Pick<ExtensionContext, "cwd" | "sessionManager" | "modelRegistry">, notifyRestart: () => void) {
 	// In the Pi checkout, use the built worker so repository RPC changes are available to the workbench.
 	const builtCli = fileURLToPath(new URL("../../../packages/coding-agent/dist/bundle/cli.js", import.meta.url));
 	const cli = existsSync(builtCli) ? builtCli : process.argv[1];
 	if (!cli) throw new Error("找不到 Pi CLI。请用 Node 版 Pi 启动工作台。");
-	const { cwd } = ctx;
-	const dir = ctx.sessionManager.getSessionDir();
 	const codexQuota = createCodexQuotaReader(ctx.modelRegistry);
+	const defaultProject = createProject(ctx.cwd, cli, codexQuota, ctx.sessionManager.getSessionDir());
+	const projects = new Map([[directoryKey(ctx.cwd), defaultProject]]);
+	const busy = () => [...projects.values()].some((project) => project.busy());
+	const routes: WorkspaceHostRoutes = {
+		defaultDirectory: ctx.cwd,
+		busy,
+		restart: () => busy() ? undefined : notifyRestart,
+		async project(directory) {
+			if (directory === undefined) return defaultProject.routes;
+			const cwd = await validateDirectory(directory);
+			const key = directoryKey(cwd);
+			let project = projects.get(key);
+			if (!project) {
+				project = createProject(cwd, cli, codexQuota);
+				projects.set(key, project);
+			}
+			return project.routes;
+		},
+	};
+	return { routes, async stop() { await Promise.allSettled([...projects.values()].map((project) => project.stop())); } };
+}
+
+function createProject(cwd: string, cli: string, codexQuota: ReturnType<typeof createCodexQuotaReader>, configuredDir?: string) {
+	let storage = configuredDir || undefined;
+	const sessionDir = () => storage ??= SessionManager.create(cwd).getSessionDir();
+	const keyForCwd = directoryKey(cwd);
+	const discover = async () => (await SessionManager.list(cwd, sessionDir(), undefined, AbortSignal.timeout(5000)))
+		// Different paths can map to the same Pi storage directory because separators become hyphens.
+		.filter((session) => session.cwd && directoryKey(session.cwd) === keyForCwd);
+	const findSaved = async (id: string) => (await discover()).find((session) => session.id === id)?.path;
 	const active = new Map<string, ReturnType<typeof createWorkspaceWorker>>();
-	const opening = new Map<string, Promise<{ id: string }>>();
+	const opening = new Map<string, Promise<{ id: string } | undefined>>();
 	const stopping = new Set<string>();
 	const rewriting = new Set<string>();
 	let closing = false;
@@ -50,7 +79,7 @@ function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
 
 	async function list() {
 		if (expires <= Date.now()) {
-			discovering ??= SessionManager.list(cwd, dir, undefined, AbortSignal.timeout(5000)).then((sessions) => {
+			discovering ??= discover().then((sessions) => {
 				cached = sessions;
 				expires = Date.now() + 4000;
 			}).finally(() => { discovering = undefined; });
@@ -70,14 +99,10 @@ function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
 	}
 
 	const routes: WorkspaceRoutes = {
+		cwd,
 		get: (id) => stopping.has(id) ? undefined : active.get(id)?.routes,
 		list,
 		fileMentions: createFileMentionSearch(cwd),
-		restart() {
-			if (closing || opening.size || stopping.size || Array.from(active.values()).some((worker) => worker.busy())) return;
-			closing = true;
-			return notifyRestart;
-		},
 		open(id) {
 			if (closing) return Promise.reject(new Error("工作台正在关闭。"));
 			const key = id ?? randomUUID();
@@ -85,8 +110,13 @@ function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
 			if (pending) return pending;
 			if (stopping.has(key)) return Promise.reject(new Error("这场会话正在关闭，请稍后再试。"));
 			if (active.has(key)) return Promise.resolve({ id: key });
-			if (id && !SessionManager.findById(cwd, id, dir)) return Promise.resolve(undefined);
-			const ready = startWorker(key).then(() => ({ id: key })).finally(() => opening.delete(key));
+			const ready = (async () => {
+				const file = id ? await findSaved(id) : undefined;
+				if (id && !file) return;
+				if (closing) throw new Error("工作台正在关闭。");
+				await startWorker(key, file);
+				return { id: key };
+			})().finally(() => opening.delete(key));
 			opening.set(key, ready);
 			return ready;
 		},
@@ -116,10 +146,10 @@ function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
 				const version = await savedSessionVersion(path);
 				if (!version || active.get(id) !== worker || worker.busy()) return editPromptConflict;
 				await worker.stop();
-				const replacement = await appendPromptVersion(path, dir, id, cursor, version, { ...edit, leaf });
+				const replacement = await appendPromptVersion(path, sessionDir(), id, cursor, version, { ...edit, leaf });
 				if (replacement.kind !== "ready") return replacement;
 				versionStarted = true;
-				const next = await startWorker(id);
+				const next = await startWorker(id, path);
 				if (!await next.routes.submit(edit.text, replacement.images)) throw new Error("Pi 暂不能接收消息。");
 				return { kind: "sent" };
 			} catch {
@@ -145,8 +175,8 @@ function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
 				const version = await savedSessionVersion(path);
 				if (!version || active.get(id) !== worker || worker.busy()) return editPromptConflict;
 				await worker.stop();
-				const selected = await selectPromptVersion(path, dir, id, cursor, version, selection);
-				await startWorker(id);
+				const selected = await selectPromptVersion(path, sessionDir(), id, cursor, version, selection);
+				await startWorker(id, path);
 				return selected;
 			} catch {
 				return { kind: "failed", message: "无法切换提问版本，请重试。" };
@@ -162,11 +192,12 @@ function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
 			if (closing || stopping.has(id) || opening.has(id)) return { status: 409, message: "会话正在打开或关闭，请稍后重试。" };
 			const worker = active.get(id);
 			if (worker) return worker.routes.command(`/name ${name}`);
-			const path = SessionManager.findById(cwd, id, dir);
+			const path = await findSaved(id);
+			if (closing || stopping.has(id) || opening.has(id) || active.has(id)) return { status: 409, message: "会话状态已变化，请稍后重试。" };
 			if (!path) return { status: 404, message: "会话已不存在。" };
 			try {
 				// No worker owns this file. Read and append without yielding to a concurrent open.
-				SessionManager.open(path, dir).appendSessionInfo(name);
+				SessionManager.open(path, sessionDir()).appendSessionInfo(name);
 				expires = 0;
 				return { status: 200 };
 			} catch {
@@ -204,7 +235,7 @@ function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
 					path = target.path;
 				} else {
 					if (!expectedLeaf.startsWith("saved:")) return deleteConflict;
-					path = SessionManager.findById(cwd, id, dir);
+					path = await findSaved(id);
 					if (!path) return { status: 404, error: "会话已不存在。" };
 					if (await savedSessionVersion(path) !== expectedLeaf) return deleteConflict;
 				}
@@ -230,9 +261,10 @@ function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
 			return 204;
 		},
 	};
-	async function startWorker(key: string) {
+	async function startWorker(key: string, file?: string) {
+		if (closing) throw new Error("工作台正在关闭。");
 		const worker = createWorkspaceWorker(key, cli, cwd, [
-			"--session-dir", dir, "--session-id", key,
+			"--session-dir", sessionDir(), ...(file ? ["--session", file] : ["--session-id", key]),
 			"-e", fileURLToPath(new URL("workspace-input.ts", import.meta.url)),
 		], () => {
 			if (active.get(key) === worker) active.delete(key);
@@ -250,7 +282,7 @@ function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
 
 	async function forkSession(source: string, parent: string | null) {
 		// Use a separate manager so opening the fork never moves the source worker.
-		const manager = parent ? SessionManager.open(source, dir) : SessionManager.create(cwd, dir);
+		const manager = parent ? SessionManager.open(source, sessionDir()) : SessionManager.create(cwd, sessionDir());
 		const file = parent ? manager.createBranchedSession(parent) : manager.newSession({ parentSession: source });
 		if (!file) throw new Error("无法创建分叉会话文件。");
 		// A fork before the first question has no conversation yet. Save its lineage explicitly.
@@ -263,5 +295,12 @@ function createWorkspace(ctx: ExtensionContext, notifyRestart: () => void) {
 		return next.id;
 	}
 
-	return { routes, async stop() { closing = true; await Promise.allSettled(Array.from(active.values(), (worker) => worker.stop())); } };
+	return {
+		routes,
+		busy: () => closing || opening.size > 0 || stopping.size > 0 || [...active.values()].some((worker) => worker.busy()),
+		async stop() {
+			closing = true;
+			await Promise.allSettled([...active.values()].map((worker) => worker.stop()));
+		},
+	};
 }

@@ -1,5 +1,5 @@
 export function createWorkspaceView(headers, onSelect, onFeedback, onSessions) {
-  let initialized = false;
+  let storageKey;
   let loading = false;
   let nextRefresh = 0;
   let listVersion = 0;
@@ -13,7 +13,7 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onSessions) {
   }
 
   function select(id) {
-    try { sessionStorage.setItem("pi.workspace-session", id ?? ""); } catch { /* Optional tab-local restore. */ }
+    try { sessionStorage.setItem(storageKey, id ?? ""); } catch { /* Optional tab-local restore. */ }
     showSelection(id);
   }
 
@@ -29,10 +29,13 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onSessions) {
 
   return {
     get selected() { return selected; },
-    restoreSelection() {
-      if (initialized) return;
-      initialized = true;
-      try { select(sessionStorage.getItem("pi.workspace-session") || undefined); } catch { /* No remembered selection. */ }
+    restoreSelection(cwd, isDefault) {
+      if (storageKey) return;
+      storageKey = `pi.workspace-session:${cwd}`;
+      try {
+        const saved = sessionStorage.getItem(storageKey) ?? (isDefault ? sessionStorage.getItem("pi.workspace-session") : null);
+        select(saved || undefined);
+      } catch { /* No remembered selection. */ }
     },
     async restore(id) {
       // The tab remembers the ID, but a restarted host has no worker for it yet.

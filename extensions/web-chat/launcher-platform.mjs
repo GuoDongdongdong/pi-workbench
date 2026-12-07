@@ -5,6 +5,8 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
+import { directoryKey } from "./project-directory.mjs";
 
 const run = promisify(execFile);
 const packageName = "@earendil-works/pi-coding-agent";
@@ -110,8 +112,40 @@ export function openPairingLink(link) {
   return openLocalUrl(link);
 }
 
-export async function openWorkbench() {
-  const opener = openLocalUrl("http://localhost:3142");
+export async function openWorkbenchForProject(cwd, agentDir, start) {
+  const state = async () => {
+    try {
+      const token = await readFile(join(agentDir, "web-workspace-token"), "utf8");
+      if (!/^[a-f0-9]{64}$/.test(token)) return;
+      const response = await fetch("http://localhost:3142/state", {
+        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(1000), redirect: "error",
+      });
+      if (response.ok) {
+        const data = await response.json();
+        if (data.workspace) return data;
+      }
+    } catch { /* The desktop service may still be starting. */ }
+  };
+  let current = await state();
+  const alreadyRunning = !!current;
+  if (!alreadyRunning) {
+    await start();
+    const deadline = Date.now() + 30_000;
+    while (!current && Date.now() < deadline) {
+      await delay(250);
+      current = await state();
+    }
+  }
+  if (!current) throw new Error("未连接到工作台，请确认启动器已成功启动且使用相同的 Pi 配置目录。");
+  if (typeof current.cwd !== "string") throw new Error("正在运行的工作台版本不支持切换目录，请等任务结束后退出并重新打开。");
+  // A freshly started desktop launcher already opens its configured default directory.
+  if (alreadyRunning || directoryKey(current.cwd) !== directoryKey(cwd)) await openWorkbench(cwd);
+}
+
+export async function openWorkbench(cwd) {
+  const url = new URL("http://localhost:3142/");
+  if (cwd !== undefined) url.searchParams.set("cwd", cwd);
+  const opener = openLocalUrl(url.href);
   if (!opener) throw new Error("当前平台不支持自动打开浏览器。");
   await opener;
 }

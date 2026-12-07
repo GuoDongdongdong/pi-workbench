@@ -1,5 +1,5 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { installedLauncher, launchInstalledWorkbench } from "./web-chat/launcher-platform.mjs";
+import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { installedLauncher, launchInstalledWorkbench, openWorkbenchForProject } from "./web-chat/launcher-platform.mjs";
 import { installDesktopLauncher } from "./web-chat/launcher-setup.ts";
 
 export default function webChat(pi: ExtensionAPI) {
@@ -17,7 +17,7 @@ export default function webChat(pi: ExtensionAPI) {
 					launcher = await installDesktopLauncher(pi, ctx);
 					if (!launcher || !await ctx.ui.confirm("现在打开 Pi Workbench 吗？", `也可以稍后双击启动器：\n${launcher.path}`)) return;
 				}
-				await launchInstalledWorkbench(launcher);
+				await openWorkbenchForProject(ctx.cwd, getAgentDir(), () => launchInstalledWorkbench(launcher));
 			} catch (error) {
 				ctx.ui.notify(`无法安装或打开 Pi Workbench：${error}`, "error");
 			}

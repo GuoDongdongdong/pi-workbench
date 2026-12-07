@@ -16,7 +16,7 @@ pi install npm:@xuguodong/pi-workbench
 pi install git:github.com/GuoDongdongdong/pi-workbench@v0.1.3
 ```
 
-`pi install` 只安装扩展。在 macOS 或 Windows 上，进入要管理的项目，启动交互式 Pi 并运行 `/web-chat`。未安装桌面启动器时，命令会询问是否安装；安装成功后，可以选择立即打开。已安装时，命令直接打开启动器，不会重新安装。
+`pi install` 只安装扩展。在 macOS 或 Windows 上，进入要管理的项目，启动交互式 Pi 并运行 `/web-chat`。未安装桌面启动器时，命令会询问是否安装；安装成功后，可以选择立即打开。已安装时，`/web-chat` 会打开当前终端所在目录的工作台；如果本机服务已在运行，会复用该服务，不会重新安装。
 
 `/web-chat` 安装时优先复用当前 Pi 的 Node.js CLI，不要求把 PowerShell 函数或本地构建加入 `PATH`。如果是直接从 Pi 源码启动，请先在 Pi 源码仓库运行 `npm run build`，生成 `packages/coding-agent/dist/bundle/cli.js`。
 
@@ -35,5 +35,9 @@ node /path/to/pi-workbench/extensions/web-chat/install-launcher.mjs
 ```
 
 也可用 `workspace.mjs start` 前台运行。更多细节见[工作台功能说明](extensions/web-chat/README.md)。安装 Pi 包不会安装桌面应用，不会注册登录自启，也不会打开本机端口。
+
+## 工作目录
+
+页面顶部显示当前工作目录。点击路径即可输入本机文件夹的绝对路径，也可从最近访问的目录中选择。每个标签页独立选择目录，只列出该目录的会话；新建会话与 `@` 文件补全也使用当前目录。切换不会停止原目录的任务；切换前会提示尚未发送的草稿和附件不会保留。
 
 不要将 3142 端口转发到其他设备。分享会话是可选操作，确认后才会把当前分支上传到指定的分享服务；它不是把本地工作台公开到网上。

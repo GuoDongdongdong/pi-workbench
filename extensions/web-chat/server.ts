@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { ImageContent } from "@earendil-works/pi-ai";
+import { projectHeader } from "./project-directory.mjs";
 import { parseImagePrompt } from "./prompt-images.ts";
 import type { CodexQuota } from "./codex-quota.ts";
 import type { DeletePreview, DeleteResult } from "./delete-session.ts";
@@ -37,6 +38,7 @@ export type ChatRoutes = {
 };
 
 export type WorkspaceRoutes = {
+	cwd: string;
 	get: (id: string) => ChatRoutes | undefined;
 	list: () => Promise<object[]>;
 	editPrompt: (id: string, edit: ConfirmedPromptEdit) => Promise<PromptEditResult>;
@@ -48,11 +50,17 @@ export type WorkspaceRoutes = {
 	renameSession: (id: string, name: string) => Promise<CommandResult>;
 	previewDelete: (id: string) => Promise<DeletePreview>;
 	deleteSession: (id: string, leaf: string) => Promise<DeleteResult>;
+};
+
+export type WorkspaceHostRoutes = {
+	defaultDirectory: string;
+	project: (directory?: string) => Promise<WorkspaceRoutes>;
+	busy: () => boolean;
 	restart: () => (() => void) | undefined;
 	browserPresence?: (open: boolean) => void;
 };
 
-export async function startServer(token: string, workspace: WorkspaceRoutes, port = defaultPort) {
+export async function startServer(token: string, host: WorkspaceHostRoutes, port = defaultPort) {
 	const address = `localhost:${port}`;
 	const origin = `http://${address}`;
 	const assets = new Map(
@@ -81,6 +89,7 @@ export async function startServer(token: string, workspace: WorkspaceRoutes, por
 				["/quota-view.js", "quota-view.js", "text/javascript"],
 				["/question-view.js", "question-view.js", "text/javascript"],
 				["/workspace-view.js", "workspace-view.js", "text/javascript"],
+				["/project-view.js", "project-view.js", "text/javascript"],
 				["/restart-view.js", "restart-view.js", "text/javascript"],
 				["/share-view.js", "share-view.js", "text/javascript"],
 				["/delete-view.js", "delete-view.js", "text/javascript"],
@@ -140,7 +149,7 @@ export async function startServer(token: string, workspace: WorkspaceRoutes, por
 		}
 		if (req.headers.authorization !== `Bearer ${token}`) return res.writeHead(403).end();
 		if (req.method === "GET" && url.pathname === "/browser-presence") {
-			const notify = workspace.browserPresence;
+			const notify = host.browserPresence;
 			if (!notify) return res.writeHead(204).end();
 			res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
 			res.write(": open\n\n");
@@ -157,9 +166,12 @@ export async function startServer(token: string, workspace: WorkspaceRoutes, por
 		if (url.pathname.startsWith("/api/observability/")) {
 			return req.method === "GET" ? serveObservability(url, res) : res.writeHead(405).end();
 		}
+		if (req.method === "GET" && url.pathname === "/workspace-busy") {
+			return json(res, { busy: restarting || pendingWrites > 0 || host.busy() });
+		}
 		if (req.method === "POST" && url.pathname === "/restart") {
 			if (req.headers.origin !== origin) return res.writeHead(403).end();
-			const restart = !restarting && pendingWrites === 0 ? workspace.restart() : undefined;
+			const restart = !restarting && pendingWrites === 0 ? host.restart() : undefined;
 			if (!restart) return json(res, { error: "还有会话在工作或等待回答，请等全部空闲后再重启。" }, 409);
 			restarting = true;
 			// Let the browser receive the old instance ID before the host closes its sockets.
@@ -170,27 +182,36 @@ export async function startServer(token: string, workspace: WorkspaceRoutes, por
 			return res.writeHead(503).end();
 		}
 		const write = req.method === "POST" || req.method === "DELETE";
-		if (!write) return sessionRoute(req, res, url);
-		if (req.headers.origin !== origin) return res.writeHead(403).end();
+		if (write && req.headers.origin !== origin) return res.writeHead(403).end();
+		let workspace: WorkspaceRoutes;
+		try {
+			const directory = req.headers[projectHeader];
+			if (Array.isArray(directory)) return res.writeHead(400).end();
+			workspace = await host.project(directory === undefined ? undefined : decodeURIComponent(directory));
+		} catch (error) {
+			return json(res, { error: error instanceof URIError ? "工作目录路径格式无效。" : error instanceof Error ? error.message : "无法读取工作目录。" }, 422);
+		}
+		if (!write) return sessionRoute(req, res, url, workspace);
 		if (restarting) return res.writeHead(409).end();
 		const id = url.searchParams.get("session");
-		const writes = id ? sessionWrites.get(id) ?? 0 : 0;
+		const writeKey = id ? JSON.stringify([workspace.cwd, id]) : undefined;
+		const writes = writeKey ? sessionWrites.get(writeKey) ?? 0 : 0;
 		if (id && (workspace.isRewriting(id) || ((url.pathname === "/edit-prompt" || url.pathname === "/prompt-version") && writes))) return res.writeHead(409).end();
-		if (id) sessionWrites.set(id, writes + 1);
+		if (writeKey) sessionWrites.set(writeKey, writes + 1);
 		pendingWrites++;
 		try {
-			await sessionRoute(req, res, url);
+			await sessionRoute(req, res, url, workspace, writeKey);
 		} finally {
 			pendingWrites--;
-			if (id) {
-				const remaining = (sessionWrites.get(id) ?? 1) - 1;
-				if (remaining) sessionWrites.set(id, remaining);
-				else sessionWrites.delete(id);
+			if (writeKey) {
+				const remaining = (sessionWrites.get(writeKey) ?? 1) - 1;
+				if (remaining) sessionWrites.set(writeKey, remaining);
+				else sessionWrites.delete(writeKey);
 			}
 		}
 	}
 
-	async function sessionRoute(req: IncomingMessage, res: ServerResponse, url: URL) {
+	async function sessionRoute(req: IncomingMessage, res: ServerResponse, url: URL, workspace: WorkspaceRoutes, writeKey?: string) {
 		const id = url.searchParams.get("session");
 		if (url.pathname === "/workspace") {
 			if (req.method === "GET") return json(res, { sessions: await workspace.list() });
@@ -227,7 +248,7 @@ export async function startServer(token: string, workspace: WorkspaceRoutes, por
 			const result = await workspace.deleteSession(id, leaf);
 			return result.status === 204 ? res.writeHead(204).end() : json(res, { error: result.error }, result.status);
 		}
-		if (req.method === "GET" && url.pathname === "/state" && id === null) return json(res, { workspace: true, instance });
+		if (req.method === "GET" && url.pathname === "/state" && id === null) return json(res, { workspace: true, instance, cwd: workspace.cwd, defaultDirectory: host.defaultDirectory });
 		if (id && workspace.isRewriting(id)) return res.writeHead(503).end();
 		const current = id ? workspace.get(id) : undefined;
 		if (!current) return res.writeHead(404).end();
@@ -304,7 +325,7 @@ export async function startServer(token: string, workspace: WorkspaceRoutes, por
 			const source = url.searchParams.get("source");
 			const entryId = /^[a-zA-Z0-9_-]{1,128}$/;
 			if (!leaf || !source || !entryId.test(leaf) || !entryId.test(source) || !entryId.test(body)) return res.writeHead(400).end();
-			if (sessionWrites.get(current.sessionId) !== 1) return res.writeHead(409).end();
+			if (!writeKey || sessionWrites.get(writeKey) !== 1) return res.writeHead(409).end();
 			const result = await workspace.selectPromptVersion(current.sessionId, { leaf, source, target: body });
 			return json(res, result, result.kind === "switched" ? 200 : result.kind === "conflict" ? 409 : 422);
 		}
@@ -313,7 +334,7 @@ export async function startServer(token: string, workspace: WorkspaceRoutes, por
 			const target = url.searchParams.get("target");
 			const entryId = /^[a-zA-Z0-9_-]{1,128}$/;
 			if (!leaf || !target || !entryId.test(leaf) || !entryId.test(target)) return res.writeHead(400).end();
-			if (sessionWrites.get(current.sessionId) !== 1) return res.writeHead(409).end();
+			if (!writeKey || sessionWrites.get(writeKey) !== 1) return res.writeHead(409).end();
 			const allowAbort = url.searchParams.get("abort") === "1";
 			const result = await workspace.editPrompt(current.sessionId, { leaf, target, text: body, allowAbort });
 			return json(res, result, result.kind === "sent" ? 202 : result.kind === "conflict" ? 409 : 422);

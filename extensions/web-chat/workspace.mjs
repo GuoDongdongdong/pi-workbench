@@ -59,13 +59,17 @@ async function takeOverLoginService(signal) {
     if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("无法确认旧工作台的登录状态，没有停止旧服务。");
     let waiting = false;
     while (!signal.aborted) {
-      const response = await fetch(`${origin}/workspace`, {
-        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-      });
-      if (!response.ok) throw new Error("无法确定旧工作台是否有任务运行，没有停止旧服务。");
-      const { sessions } = await response.json();
-      if (!Array.isArray(sessions)) throw new Error("旧工作台没有返回会话状态，没有停止旧服务。");
-      if (!sessions.some(({ state }) => state !== "idle" && state !== "history")) break;
+      const options = { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) };
+      const response = await fetch(`${origin}/workspace-busy`, options);
+      let busy;
+      if (response.status === 404) {
+        // Workbenches from before directory switching only have one project.
+        const legacy = await fetch(`${origin}/workspace`, options);
+        const sessions = legacy.ok ? (await legacy.json()).sessions : undefined;
+        if (Array.isArray(sessions)) busy = sessions.some(({ state }) => state !== "idle" && state !== "history");
+      } else if (response.ok) busy = (await response.json()).busy;
+      if (typeof busy !== "boolean") throw new Error("无法确定旧工作台是否有任务运行，没有停止旧服务。");
+      if (!busy) break;
       if (!waiting) console.log("PI_WORKSPACE_WAITING");
       waiting = true;
       await delay(1500, undefined, { signal });

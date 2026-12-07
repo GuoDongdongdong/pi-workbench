@@ -11,9 +11,14 @@
 <body>
   <header class="topbar">
     <div class="top-row">
-      <img class="workbench-icon" src="/pi-workbench.svg" width="32" height="32" alt="Pi 工作台">
+      <div class="project-heading">
+        <img class="workbench-icon" src="/pi-workbench.svg" width="32" height="32" alt="Pi 工作台">
+        <button id="switch-project" class="quiet disclosure" type="button" aria-haspopup="dialog" aria-label="切换工作目录">
+          <span class="project-label">工作目录</span><span id="project-path">未选择</span>
+        </button>
+      </div>
       <div class="top-actions" role="group" aria-label="会话操作">
-        <a class="quiet disclosure-link" href="/observability">可观测性</a>
+        <a id="open-observability" class="quiet disclosure-link" href="/observability">可观测性</a>
         <button id="share-session" class="quiet" type="button" disabled>分享</button>
         <details id="extensions-panel">
           <summary class="quiet disclosure">扩展</summary>
@@ -132,9 +137,25 @@
       </nav>
       <div class="question-actions">
         <button id="question-switch" class="quiet" type="button">切换会话</button>
+        <button id="question-switch-project" class="quiet" type="button">切换工作目录</button>
         <button id="stop-question-run" class="quiet" type="button" hidden>终止任务</button>
         <button id="cancel-question" class="quiet" type="button">取消提问</button>
         <button id="submit-question" class="primary" type="submit">提交答案</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="project-dialog" aria-labelledby="project-title">
+    <div class="picker-header"><h2 id="project-title">切换工作目录</h2></div>
+    <p>当前目录：<code id="current-project-path"></code></p>
+    <form>
+      <label for="project-directory">本机文件夹的绝对路径</label>
+      <input id="project-directory" type="text" list="recent-projects" autocomplete="off" spellcheck="false" required autofocus>
+      <datalist id="recent-projects"></datalist>
+      <p>只切换此标签页，其他目录的会话会继续运行。</p>
+      <p id="project-feedback" role="status"></p>
+      <div class="question-actions">
+        <button id="cancel-project" class="quiet" type="button">取消</button>
+        <button id="confirm-project" class="primary" type="submit">切换</button>
       </div>
     </form>
   </dialog>
