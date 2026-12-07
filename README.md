@@ -13,12 +13,12 @@ pi install npm:@xuguodong/pi-workbench
 也可以从 Git 安装指定版本：
 
 ```sh
-pi install git:github.com/GuoDongdongdong/pi-workbench@v0.1.1
+pi install git:github.com/GuoDongdongdong/pi-workbench@v0.1.2
 ```
 
-进入要管理的项目，启动交互式 `pi`。在 macOS 或 Windows 上，如果还没安装桌面启动器，Pi 会询问是否安装；安装成功后，再询问是否立即打开工作台。选「不再提示」后仍可用 `/web-chat-install` 手动安装；按 Esc 只是跳过这一次。已有启动器不会被覆盖。
+`pi install` 只安装扩展。在 macOS 或 Windows 上，进入要管理的项目，启动交互式 Pi 并运行 `/web-chat`。未安装桌面启动器时，命令会询问是否安装；安装成功后，可以选择立即打开。已安装时，命令直接打开启动器，不会重新安装。
 
-如果只想临时打开网页、不装启动器，运行 `/web-chat`。工作台打开 `http://localhost:3142`，只监听本机。退出启动它的 Pi，或重新加载启动它的 Pi 会话，会停止工作台；已保存的会话不会删除。若端口已被其他工作台占用，请先结束旧实例，不要同时写同一个会话文件。
+也可以双击启动器来打开独立工作台。退出或重载终端 Pi 不会关闭工作台。网页位于 `http://localhost:3142`，只监听本机。若端口已被其他工作台占用，请先结束旧实例，不要同时写同一个会话文件。
 
 只想在指定项目启用时，使用 `pi install --local <包来源>`。如果项目仍有旧的 `.pi/extensions/ask-user-question.ts`，请用 `pi config` 禁用其中一份，避免重复注册工具。
 

@@ -1,39 +1,26 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { registerLauncherSetup } from "./web-chat/launcher-setup.ts";
+import { installedLauncher, launchInstalledWorkbench } from "./web-chat/launcher-platform.mjs";
+import { installDesktopLauncher } from "./web-chat/launcher-setup.ts";
 
 export default function webChat(pi: ExtensionAPI) {
-	registerLauncherSetup(pi);
-	let workspace: ChildProcess | undefined;
 	pi.registerCommand("web-chat", {
-		description: "启动当前项目的网页工作台",
+		description: "安装或打开独立的 Pi Workbench 桌面启动器（仅终端）",
 		handler: async (_args, ctx) => {
-			if (workspace) {
-				ctx.ui.notify("工作台已启动或正在启动：http://localhost:3142", "info");
+			if (ctx.mode !== "tui" || (process.platform !== "darwin" && process.platform !== "win32")) {
+				ctx.ui.notify("请在 macOS 或 Windows 的交互式 Pi 中使用桌面启动器。", "warning");
 				return;
 			}
-			const script = fileURLToPath(new URL("./web-chat/workspace.mjs", import.meta.url));
-			const child = spawn(process.execPath, [script, "command", process.argv[1]], {
-				cwd: ctx.cwd,
-				stdio: ["pipe", "pipe", "ignore"],
-				windowsHide: true,
-			});
-			workspace = child;
-			child.stdin.on("error", () => {});
-			child.once("error", (error) => ctx.ui.notify(error.message, "error"));
-			createInterface({ input: child.stdout }).on("line", (line) => {
-				if (line === "PI_WORKSPACE_READY") {
-					ctx.ui.notify("Pi 工作台：http://localhost:3142", "info");
-				} else if (line === "PI_WORKSPACE_OPEN_FAILED") {
-					ctx.ui.notify("无法自动打开浏览器，请访问 http://localhost:3142", "warning");
-				} else if (line.startsWith("PI_WORKSPACE_ERROR:")) {
-					ctx.ui.notify(JSON.parse(line.slice("PI_WORKSPACE_ERROR:".length)), "error");
+			try {
+				let launcher = await installedLauncher();
+				if (!launcher) {
+					if (!await ctx.ui.confirm("安装 Pi Workbench 桌面启动器？", `启动器会记住当前项目：\n${ctx.cwd}`)) return;
+					launcher = await installDesktopLauncher(pi, ctx);
+					if (!launcher || !await ctx.ui.confirm("现在打开 Pi Workbench 吗？", `也可以稍后双击启动器：\n${launcher.path}`)) return;
 				}
-			});
-			child.once("close", () => { workspace = undefined; });
+				await launchInstalledWorkbench(launcher);
+			} catch (error) {
+				ctx.ui.notify(`无法安装或打开 Pi Workbench：${error}`, "error");
+			}
 		},
 	});
-	pi.on("session_shutdown", async () => { workspace?.stdin?.end(); });
 }
