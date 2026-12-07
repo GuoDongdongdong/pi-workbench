@@ -1013,8 +1013,19 @@ async function submitPrompt() {
     await submitCommand(draft, draft);
     return;
   }
-  if (!canSubmit() || workspace.selected !== sessionId) return;
-  const target = sessionId;
+  if (workspace.selected !== sessionId) return;
+  let target = sessionId;
+  if (target === undefined) {
+    if (!connected || openingWorkspace || switchingHere) return;
+    error.textContent = "正在创建会话…";
+    if (!await openWorkspace()) return;
+    target = workspace.selected;
+    if (target === undefined) return;
+    // The worker is ready; select it before sending so a state poll cannot clear the first draft.
+    const currentDraft = promptInput.value;
+    changeSession(target);
+    promptInput.value = currentDraft;
+  } else if (!canSubmit()) return;
   sending.add(target);
   updateControls();
   error.textContent = "";
@@ -1221,7 +1232,7 @@ function renderSessions() {
   }
   if (!list.childElementCount && historyLoaded) {
     const hint = document.createElement("small");
-    hint.textContent = filter ? "没有匹配的会话" : "暂无会话，点击＋新建。";
+    hint.textContent = filter ? "没有匹配的会话" : "暂无会话，直接提问或点击＋新建。";
     list.append(hint);
   }
   sessionList.replaceChildren(list);

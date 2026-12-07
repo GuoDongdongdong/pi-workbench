@@ -13,7 +13,7 @@ pi install npm:@xuguodong/pi-workbench
 也可以从 Git 安装指定版本：
 
 ```sh
-pi install git:github.com/GuoDongdongdong/pi-workbench@v0.1.2
+pi install git:github.com/GuoDongdongdong/pi-workbench@v0.1.3
 ```
 
 `pi install` 只安装扩展。在 macOS 或 Windows 上，进入要管理的项目，启动交互式 Pi 并运行 `/web-chat`。未安装桌面启动器时，命令会询问是否安装；安装成功后，可以选择立即打开。已安装时，命令直接打开启动器，不会重新安装。
