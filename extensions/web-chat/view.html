@@ -150,7 +150,10 @@
     <div class="picker-header"><h2 id="project-title">添加项目</h2></div>
     <form>
       <label for="project-directory">项目文件夹的绝对路径</label>
-      <input id="project-directory" type="text" autocomplete="off" spellcheck="false" required autofocus>
+      <div class="project-directory-row">
+        <input id="project-directory" type="text" autocomplete="off" spellcheck="false" required autofocus>
+        <button id="browse-project" class="quiet" type="button">选择文件夹…</button>
+      </div>
       <p>添加后，项目及其会话会在左侧单独显示。</p>
       <p id="project-feedback" role="status"></p>
       <div class="question-actions">

@@ -32,22 +32,68 @@ export function createProjectView(headers, onAdd) {
   const button = document.querySelector("#add-project");
   const dialog = document.querySelector("#project-dialog");
   const input = document.querySelector("#project-directory");
+  const browse = document.querySelector("#browse-project");
   const feedback = document.querySelector("#project-feedback");
   const cancel = document.querySelector("#cancel-project");
   const submit = document.querySelector("#confirm-project");
   let busy = false;
+  let picker;
+
+  function updateControls() {
+    input.disabled = submit.disabled = browse.disabled = busy || !!picker;
+    cancel.disabled = busy;
+  }
+
+  function stopPicker() {
+    picker?.abort();
+    picker = undefined;
+    updateControls();
+  }
 
   button.addEventListener("click", () => {
     input.value = "";
     feedback.textContent = "";
     dialog.showModal();
   });
-  cancel.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("cancel", (event) => { if (busy) event.preventDefault(); });
+  cancel.addEventListener("click", () => { stopPicker(); dialog.close(); });
+  dialog.addEventListener("cancel", (event) => {
+    if (busy) event.preventDefault();
+    else stopPicker();
+  });
+  browse.addEventListener("click", async () => {
+    if (busy || picker) return;
+    const request = new AbortController();
+    picker = request;
+    updateControls();
+    feedback.textContent = "请在系统窗口中选择项目文件夹。";
+    try {
+      const response = await fetch("/pick-project-folder", {
+        method: "POST", headers, signal: AbortSignal.any([request.signal, AbortSignal.timeout(125_000)]),
+      });
+      const result = response.status === 204 ? undefined : await response.json().catch(() => undefined);
+      if (picker !== request || !dialog.open) return;
+      if (response.status === 204) { feedback.textContent = ""; return; }
+      if (!response.ok || !result?.cwd) {
+        feedback.textContent = result?.error || "无法使用系统文件夹选择窗口，请手动输入项目路径。";
+        return;
+      }
+      input.value = result.cwd;
+      feedback.textContent = "";
+    } catch {
+      if (picker === request) feedback.textContent = "未能选择文件夹，请重试或手动输入项目路径。";
+    } finally {
+      if (picker === request) {
+        picker = undefined;
+        updateControls();
+        if (dialog.open) input.focus();
+      }
+    }
+  });
   dialog.querySelector("form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (busy) return;
-    busy = input.disabled = submit.disabled = cancel.disabled = true;
+    if (busy || picker) return;
+    busy = true;
+    updateControls();
     feedback.textContent = "正在检查项目路径…";
     try {
       const response = await fetch("/state", { headers: projectHeaders(headers, input.value), signal: AbortSignal.timeout(5000) });
@@ -58,7 +104,8 @@ export function createProjectView(headers, onAdd) {
     } catch (error) {
       feedback.textContent = error.message || "无法检查项目路径，请重试。";
     } finally {
-      busy = input.disabled = submit.disabled = cancel.disabled = false;
+      busy = false;
+      updateControls();
       if (dialog.open) input.focus();
     }
   });

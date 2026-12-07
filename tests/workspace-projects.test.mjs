@@ -94,3 +94,40 @@ test("HTTP actions stay in their referenced directory when session IDs match", a
   assert.equal((await fork.json()).id, sessionRef(directories[1], "new-id"));
   assert.equal((await fetch(endpoint("state", refs[0]), { headers: { ...headers, "x-pi-workbench-directory": encodeURIComponent(directories[1]) } })).status, 400);
 });
+
+test("native folder selection requires a local authenticated POST and allows only one picker", { timeout: 5000 }, async (t) => {
+  const cwd = join(tmpdir(), "项目 文件夹");
+  const token = "0".repeat(64);
+  const picked = Promise.withResolvers();
+  const opened = Promise.withResolvers();
+  let calls = 0;
+  const server = await startServer(token, {
+    defaultDirectory: cwd,
+    project: async () => { throw new Error("picking must not register a project"); },
+    busy: () => false,
+    restart: () => undefined,
+  }, 0, async () => {
+    if (++calls > 1) return undefined;
+    opened.resolve();
+    return picked.promise;
+  });
+  t.after(() => { picked.resolve(); server.close(); });
+  const { origin } = new URL(server.url);
+  const url = `${origin}/pick-project-folder`;
+  const headers = { Authorization: `Bearer ${token}`, Origin: origin };
+  const post = (requestHeaders) => fetch(url, { method: "POST", headers: requestHeaders });
+  assert.equal((await fetch(url, { headers })).status, 405);
+  assert.equal((await post({ Origin: origin })).status, 403);
+  assert.equal((await post({ ...headers, Origin: "http://example.test" })).status, 403);
+  assert.equal(calls, 0);
+
+  const selecting = post(headers);
+  await opened.promise;
+  assert.equal((await post(headers)).status, 409);
+  picked.resolve(cwd);
+  const response = await selecting;
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { cwd });
+  assert.equal((await post(headers)).status, 204);
+  assert.equal(calls, 2);
+});

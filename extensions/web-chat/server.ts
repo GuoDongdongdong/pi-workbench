@@ -5,6 +5,7 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import { projectHeader } from "./project-directory.mjs";
 import { parseSessionRef, sessionRef } from "./session-ref.js";
 import { parseImagePrompt } from "./prompt-images.ts";
+import { chooseProjectFolder } from "./folder-picker.ts";
 import type { CodexQuota } from "./codex-quota.ts";
 import type { DeletePreview, DeleteResult } from "./delete-session.ts";
 import type { ConfirmedPromptEdit, PromptEditResult, PromptVersionResult, PromptVersionSelection } from "./edit-prompt.ts";
@@ -61,7 +62,7 @@ export type WorkspaceHostRoutes = {
 	browserPresence?: (open: boolean) => void;
 };
 
-export async function startServer(token: string, host: WorkspaceHostRoutes, port = defaultPort) {
+export async function startServer(token: string, host: WorkspaceHostRoutes, port = defaultPort, pickFolder = chooseProjectFolder) {
 	let address = `localhost:${port}`;
 	let origin = `http://${address}`;
 	const assets = new Map(
@@ -108,6 +109,7 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 	const sessionWrites = new Map<string, number>();
 	let browserPages = 0;
 	let restarting = false;
+	let pickingFolder = false;
 	const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (req, res) => {
 		res.setHeader("Cache-Control", "no-store");
 		res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
@@ -155,6 +157,25 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 			return json(res, { token });
 		}
 		if (req.headers.authorization !== `Bearer ${token}`) return res.writeHead(403).end();
+		if (url.pathname === "/pick-project-folder") {
+			if (req.method !== "POST") return res.writeHead(405, { Allow: "POST" }).end();
+			if (req.headers.origin !== origin) return res.writeHead(403).end();
+			if (restarting || pickingFolder) return json(res, { error: "暂时无法打开选择窗口，请关闭已打开的窗口或稍后重试。" }, 409);
+			pickingFolder = true;
+			const controller = new AbortController();
+			const abort = () => controller.abort();
+			res.once("close", abort);
+			try {
+				const cwd = await pickFolder(controller.signal);
+				if (!controller.signal.aborted) return cwd ? json(res, { cwd }) : res.writeHead(204).end();
+			} catch {
+				if (!controller.signal.aborted) return json(res, { error: "无法使用系统文件夹选择窗口，请手动输入项目路径。" }, 503);
+			} finally {
+				pickingFolder = false;
+				res.off("close", abort);
+			}
+			return;
+		}
 		if (req.method === "GET" && url.pathname === "/browser-presence") {
 			const notify = host.browserPresence;
 			if (!notify) return res.writeHead(204).end();
