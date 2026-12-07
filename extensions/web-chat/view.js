@@ -26,6 +26,7 @@ const status = document.querySelector("#status");
 const messages = document.querySelector("#messages");
 const messageCopyActions = document.querySelector("#message-copy-actions");
 const empty = document.querySelector("#empty");
+const emptyTitle = document.querySelector("#empty-title");
 const activity = document.querySelector("#activity");
 const activityText = document.querySelector("#activity-text");
 const activityElapsed = document.querySelector("#activity-elapsed");
@@ -53,7 +54,6 @@ const addProject = document.querySelector("#add-project");
 const observability = document.querySelector("#open-observability");
 const sessionRail = document.querySelector("#session-rail");
 const sessionContent = document.querySelector("#session-content");
-const sessionCount = document.querySelector("#session-count");
 const closeSessions = document.querySelector("#close-sessions");
 const picker = document.querySelector("#session-picker");
 const sessionSearch = document.querySelector("#session-search");
@@ -98,6 +98,8 @@ const promptHistory = createPromptHistory(promptInput, () => rows
   .map(({ message }) => message.blocks.filter(({ type }) => type === "text").map(({ text }) => text).join("\n"))
   .filter((text) => text.trim()));
 const drafts = new Map();
+const projectDrafts = new Map();
+let previousProject;
 const collapsedProjects = new Set();
 const sessionFavorites = new Map();
 const jumpHistory = { entries: [null], cursor: 0 }; // null is the moving end of the conversation.
@@ -138,9 +140,21 @@ const workspace = createWorkspaceView(headers, () => {
   const { activeDirectory } = workspace;
   // cwd is just the initial focus on reload; it does not filter the sidebar.
   const url = new URL(location.href);
-  url.searchParams.set("cwd", activeDirectory);
+  if (activeDirectory) url.searchParams.set("cwd", activeDirectory);
+  else url.searchParams.delete("cwd");
   history.replaceState(history.state, "", url);
-  observability.href = `/observability?${new URLSearchParams({ cwd: activeDirectory })}`;
+  observability.href = activeDirectory ? `/observability?${new URLSearchParams({ cwd: activeDirectory })}` : "/observability";
+  if (previousProject !== activeDirectory && sessionId === undefined && previousProject) {
+    projectDrafts.set(previousProject, promptHistory.draft());
+  }
+  if (!workspace.selected) {
+    if (sessionId !== undefined) changeSession(undefined);
+    if (previousProject !== activeDirectory) {
+      promptHistory.reset();
+      promptInput.value = projectDrafts.get(activeDirectory) ?? "";
+    }
+  }
+  previousProject = activeDirectory;
   forkView.close();
   treeView.close();
   modelPicker.close();
@@ -701,7 +715,12 @@ promptInput.addEventListener("input", updateControls);
 
 function updateControls() {
   const ending = stopping || aborting.has(sessionId);
-  promptInput.placeholder = canSteer ? "给正在工作的 Pi 补充指示" : "给 Pi 发消息，或输入 / 查看命令";
+  const needsProject = workspace.initialized && !workspace.activeDirectory;
+  promptInput.disabled = needsProject;
+  promptInput.placeholder = needsProject ? "请先添加项目或打开项目中的会话"
+    : canSteer ? "给正在工作的 Pi 补充指示" : "给 Pi 发消息，或输入 / 查看命令";
+  const title = needsProject ? (groups.length ? "请选择一个项目会话" : "请先添加项目") : "开始一段对话";
+  if (emptyTitle.textContent !== title) emptyTitle.textContent = title;
   for (const button of [stopRun, stopQuestionRun]) {
     button.hidden = !connected || !(canAbort || ending);
     button.disabled = ending;
@@ -849,12 +868,12 @@ async function refreshState() {
   const requested = workspace.selected;
   try {
     const query = requested === undefined ? "" : `?${new URLSearchParams({ session: requested, ...(requested === sessionId && leaf !== undefined ? { leaf } : {}) })}`;
-    const initialDirectory = workspace.activeDirectory ? null : requestedDirectory;
+    const initialDirectory = workspace.initialized ? null : requestedDirectory;
     const getState = (scopedHeaders) => fetch(`/state${query}`, { headers: scopedHeaders, signal: AbortSignal.timeout(8000) });
     let response = await getState(projectHeaders(headers, initialDirectory));
     if (initialDirectory !== null && response.status === 422) {
       const { error: message } = await response.json();
-      sessionFeedback.textContent = `${message} 已打开默认目录。`;
+      sessionFeedback.textContent = `${message} 已打开项目列表。`;
       response = await getState(headers);
     }
     if (requested !== workspace.selected) return 0;
@@ -883,7 +902,7 @@ async function refreshState() {
           // Keep the fragment if this browser cannot remember the pairing.
         }
       }
-      if (state.workspace && state.cwd && !workspace.activeDirectory) {
+      if (state.workspace && state.cwd && !workspace.initialized) {
         connected = true;
         workspace.initialize(state.cwd, state.defaultDirectory);
         workspace.tick();
@@ -1188,11 +1207,11 @@ function renderSessions() {
     })),
   }));
   const currentDeletable = canDelete();
-  const blocked = switchingHere || openingWorkspace || !connected;
-  const signature = JSON.stringify([visible, active, currentId, blocked, currentDeletable, !!filter]);
+  const changingSelection = switchingHere || openingWorkspace;
+  const blocked = changingSelection || !connected;
+  const signature = JSON.stringify([visible, active, currentId, changingSelection, blocked, currentDeletable, !!filter]);
   if (sessionListSignature === signature) return;
   sessionListSignature = signature;
-  sessionCount.textContent = String(visible.reduce((total, group) => total + group.total, 0));
   const focused = sessionList.contains(document.activeElement) ? document.activeElement : undefined;
   let restoreFocus;
   for (const { cwd, sessions, total, loaded, error } of visible) {
@@ -1206,25 +1225,27 @@ function renderSessions() {
     summary.className = "disclosure";
     summary.title = cwd;
     summary.dataset.projectSummary = cwd;
-    const labels = document.createElement("span");
-    labels.className = "project-labels";
     const name = document.createElement("strong");
     name.className = "project-name";
-    name.textContent = cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd;
-    const path = document.createElement("small");
-    path.className = "project-path";
-    path.textContent = cwd;
-    const count = document.createElement("small");
+    name.textContent = projectName(cwd);
+    const count = document.createElement("span");
+    count.className = "project-count";
     count.textContent = String(filter ? sessions.length : total);
-    labels.append(name, path);
-    summary.append(labels, count);
+    count.setAttribute("aria-label", `${count.textContent} 个会话`);
+    summary.append(name, count);
     const create = document.querySelector("#new-session-button").content.firstElementChild.cloneNode(true);
     create.dataset.newSession = cwd;
     create.disabled = blocked;
-    create.title = `在此目录新建会话：${cwd}`;
+    create.title = `在 ${name.textContent} 中新建会话`;
     create.setAttribute("aria-label", create.title);
+    const remove = document.querySelector("#remove-project-button").content.firstElementChild.cloneNode(true);
+    remove.dataset.removeProject = cwd;
+    remove.disabled = changingSelection;
+    remove.title = `从工作台移除项目 ${name.textContent}`;
+    remove.setAttribute("aria-label", remove.title);
     if (focused?.dataset.projectSummary === cwd) restoreFocus = summary;
     if (focused?.dataset.newSession === cwd) restoreFocus = create.disabled ? summary : create;
+    if (focused?.dataset.removeProject === cwd) restoreFocus = remove.disabled ? summary : remove;
 
     const projectSessions = document.createElement("div");
     projectSessions.className = "project-sessions";
@@ -1239,16 +1260,19 @@ function renderSessions() {
       if (focus) restoreFocus = focus;
       projectSessions.append(row);
     }
-    // Keep the add button outside <details> so it remains visible when the group is collapsed.
+    // Keep actions visible even when the project card is collapsed.
+    const actions = document.createElement("div");
+    actions.className = "project-actions";
+    actions.append(create, remove);
     const body = document.createElement("div");
     body.className = "project-entry";
     group.append(summary, projectSessions);
-    body.append(group, create);
+    body.append(group, actions);
     list.append(body);
   }
-  if (!list.childElementCount && filter) {
+  if (!list.childElementCount && (filter || (workspace.initialized && !groups.length))) {
     const hint = document.createElement("small");
-    hint.textContent = "没有匹配的会话";
+    hint.textContent = groups.length ? "没有匹配的会话" : "暂无项目。";
     list.append(hint);
   }
   sessionList.replaceChildren(list);
@@ -1315,6 +1339,10 @@ function sessionRow(session, currentId, blocked, currentDeletable, focused) {
   return { row, focus };
 }
 
+function projectName(cwd) {
+  return cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd;
+}
+
 function expandProject(cwd) {
   collapsedProjects.delete(cwd);
   const group = [...sessionList.querySelectorAll(".project-group")].find((item) => item.dataset.project === cwd);
@@ -1331,6 +1359,14 @@ sessionList.addEventListener("toggle", ({ target }) => {
   else collapsedProjects.add(target.dataset.project);
 }, true);
 sessionList.addEventListener("click", async (event) => {
+  const removeProject = event.target.closest("button[data-remove-project]");
+  if (removeProject) {
+    const cwd = removeProject.dataset.removeProject;
+    if (!removeProject.disabled && window.confirm(`从工作台移除项目「${projectName(cwd)}」？\n不会删除文件或会话，也不会停止正在运行的任务。`)) {
+      if (workspace.removeDirectory(cwd)) sessionFeedback.textContent = "项目已移除，可以随时重新添加。";
+    }
+    return;
+  }
   const rename = event.target.closest("button[data-rename-session]");
   if (rename) {
     const session = groups.flatMap(({ sessions }) => sessions).find(({ id }) => id === rename.dataset.renameSession);

@@ -200,7 +200,7 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 			if (Array.isArray(directory) || (ref && directory !== undefined)) return res.writeHead(400).end();
 			workspace = await host.project(ref?.cwd ?? (directory === undefined ? undefined : decodeURIComponent(directory)));
 		} catch (error) {
-			return json(res, { error: error instanceof URIError ? "工作目录路径格式无效。" : error instanceof Error ? error.message : "无法读取工作目录。" }, 422);
+			return json(res, { error: error instanceof URIError ? "项目路径格式无效。" : error instanceof Error ? error.message : "无法读取项目路径。" }, 422);
 		}
 		const clientSessionId = (raw: string) => ref ? sessionRef(ref.cwd, raw) : raw;
 		if (!write) return sessionRoute(req, res, url, workspace, id, clientSessionId);

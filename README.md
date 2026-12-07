@@ -16,7 +16,7 @@ pi install npm:@xuguodong/pi-workbench
 pi install git:github.com/GuoDongdongdong/pi-workbench@v0.1.3
 ```
 
-`pi install` 只安装扩展。在 macOS 或 Windows 上，进入要管理的项目，启动交互式 Pi 并运行 `/web-chat`。未安装桌面启动器时，命令会询问是否安装；安装成功后，可以选择立即打开。已安装时，`/web-chat` 会打开工作台，并将当前终端所在目录加入左侧会话栏；如果本机服务已在运行，会复用该服务，不会重新安装。
+`pi install` 只安装扩展。在 macOS 或 Windows 上，进入要管理的项目，启动交互式 Pi 并运行 `/web-chat`。未安装桌面启动器时，命令会询问是否安装；安装成功后，可以选择立即打开。已安装时，`/web-chat` 会打开工作台，并在左侧显示当前终端所在的项目（已移除的项目可手动重新添加）；如果本机服务已在运行，会复用该服务，不会重新安装。
 
 `/web-chat` 安装时优先复用当前 Pi 的 Node.js CLI，不要求把 PowerShell 函数或本地构建加入 `PATH`。如果是直接从 Pi 源码启动，请先在 Pi 源码仓库运行 `npm run build`，生成 `packages/coding-agent/dist/bundle/cli.js`。
 
@@ -36,8 +36,8 @@ node /path/to/pi-workbench/extensions/web-chat/install-launcher.mjs
 
 也可用 `workspace.mjs start` 前台运行。更多细节见[工作台功能说明](extensions/web-chat/README.md)。安装 Pi 包不会安装桌面应用，不会注册登录自启，也不会打开本机端口。
 
-## 工作目录
+## 项目
 
-一个页面可以同时管理多个工作目录。点击左侧会话栏的「添加工作目录」，输入本机文件夹的绝对路径。会话按目录分组，每个目录都有自己的「＋」按钮；`@` 文件补全使用当前会话的目录。可直接点击任意目录的会话，不需要刷新页面，不会停止其他会话的任务。
+一个页面可同时管理多个项目。点击左侧「添加项目」，输入项目文件夹的绝对路径。每个项目在左侧独立显示，悬停在标题上可查看路径；点项目旁的「＋」可新建会话。点击「×」仅从工作台移除项目，不删除文件或会话，也不会停止任务。重新添加相同路径即可继续查看。
 
 不要将 3142 端口转发到其他设备。分享会话是可选操作，确认后才会把当前分支上传到指定的分享服务；它不是把本地工作台公开到网上。

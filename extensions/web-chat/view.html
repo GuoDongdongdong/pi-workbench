@@ -27,20 +27,25 @@
     </div>
   </header>
   <div class="layout">
-    <aside class="rail" aria-label="会话导航">
+    <aside class="rail" aria-label="项目导航">
       <details id="session-rail" open>
-        <summary class="disclosure">会话 <span id="session-count">0</span></summary>
+        <summary class="disclosure mobile-projects-toggle">项目列表</summary>
         <div id="session-content">
+          <button id="add-project" class="quiet" type="button" aria-haspopup="dialog" disabled>＋ 添加项目</button>
           <label for="session-search" class="sr-only">搜索会话</label>
-          <input id="session-search" type="search" placeholder="搜索所有目录的会话">
-          <button id="add-project" class="quiet" type="button" aria-haspopup="dialog" disabled>＋ 添加工作目录</button>
+          <input id="session-search" type="search" placeholder="搜索各项目的会话">
           <p id="session-feedback" role="status"></p>
-          <nav id="sessions" aria-label="会话列表"></nav>
+          <nav id="sessions" aria-label="项目列表"></nav>
         </div>
       </details>
       <template id="new-session-button">
         <button class="quiet project-new-session" type="button">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
+        </button>
+      </template>
+      <template id="remove-project-button">
+        <button class="quiet project-remove" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
         </button>
       </template>
     </aside>
@@ -142,11 +147,11 @@
     </form>
   </dialog>
   <dialog id="project-dialog" aria-labelledby="project-title">
-    <div class="picker-header"><h2 id="project-title">添加工作目录</h2></div>
+    <div class="picker-header"><h2 id="project-title">添加项目</h2></div>
     <form>
-      <label for="project-directory">本机文件夹的绝对路径</label>
+      <label for="project-directory">项目文件夹的绝对路径</label>
       <input id="project-directory" type="text" autocomplete="off" spellcheck="false" required autofocus>
-      <p>添加后，该目录的会话会在左侧单独显示。</p>
+      <p>添加后，项目及其会话会在左侧单独显示。</p>
       <p id="project-feedback" role="status"></p>
       <div class="question-actions">
         <button id="cancel-project" class="quiet" type="button">取消</button>

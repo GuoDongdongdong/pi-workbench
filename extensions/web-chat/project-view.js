@@ -1,17 +1,25 @@
 const directoryHeader = "x-pi-workbench-directory";
 export const recentKey = "pi.workbench.recent-directories";
+export const removedKey = "pi.workbench.removed-projects";
 export const requestedDirectory = new URLSearchParams(location.search).get("cwd");
 
 export function projectHeaders(headers, cwd) {
   return cwd == null ? { ...headers } : { ...headers, [directoryHeader]: encodeURIComponent(cwd) };
 }
 
-export function recentDirectories() {
+function readDirectories(key) {
   try {
-    const saved = JSON.parse(localStorage.getItem(recentKey) ?? "[]");
+    const saved = JSON.parse(localStorage.getItem(key) ?? "[]");
     if (Array.isArray(saved)) return saved.filter((path) => typeof path === "string" && path);
   } catch { /* Browser storage is optional. */ }
   return [];
+}
+
+export const recentDirectories = () => readDirectories(recentKey);
+export const removedDirectories = () => readDirectories(removedKey);
+
+export function rememberRemovedDirectories(paths) {
+  try { localStorage.setItem(removedKey, JSON.stringify([...paths])); } catch { /* Optional. */ }
 }
 
 export function rememberDirectory(cwd) {
@@ -40,15 +48,15 @@ export function createProjectView(headers, onAdd) {
     event.preventDefault();
     if (busy) return;
     busy = input.disabled = submit.disabled = cancel.disabled = true;
-    feedback.textContent = "正在检查工作目录…";
+    feedback.textContent = "正在检查项目路径…";
     try {
       const response = await fetch("/state", { headers: projectHeaders(headers, input.value), signal: AbortSignal.timeout(5000) });
       const state = await response.json().catch(() => undefined);
-      if (!response.ok || !state?.cwd) throw new Error(state?.error || "无法检查工作目录，请确认工作台已连接。");
+      if (!response.ok || !state?.cwd) throw new Error(state?.error || "无法检查项目路径，请确认工作台已连接。");
       onAdd(state.cwd);
       dialog.close();
     } catch (error) {
-      feedback.textContent = error.message || "无法检查工作目录，请重试。";
+      feedback.textContent = error.message || "无法检查项目路径，请重试。";
     } finally {
       busy = input.disabled = submit.disabled = cancel.disabled = false;
       if (dialog.open) input.focus();

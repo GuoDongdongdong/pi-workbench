@@ -1,8 +1,11 @@
-import { projectHeaders, recentDirectories, recentKey, rememberDirectory } from "./project-view.js";
+import { projectHeaders, recentDirectories, recentKey, rememberDirectory, removedDirectories, removedKey, rememberRemovedDirectories } from "./project-view.js";
 import { parseSessionRef, sessionRef } from "./session-ref.js";
 
 export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
   const projects = new Map();
+  let initialized = false;
+  let defaultDirectory;
+  let removed = new Set();
   let activeDirectory;
   let selected;
 
@@ -11,7 +14,7 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
   }
 
   function add(cwd) {
-    if (!cwd || projects.has(cwd)) return;
+    if (!cwd || removed.has(cwd) || projects.has(cwd)) return;
     projects.set(cwd, { cwd, sessions: [], loaded: false, error: "", nextRefresh: 0, version: 0, loading: false });
   }
 
@@ -48,31 +51,54 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
     return response.json();
   }
 
-  window.addEventListener("storage", (event) => {
-    if (!activeDirectory || event.key !== recentKey) return;
-    for (const cwd of recentDirectories()) add(cwd);
+  function reconcile() {
+    for (const cwd of projects.keys()) if (removed.has(cwd)) projects.delete(cwd);
+    for (const cwd of [defaultDirectory, ...recentDirectories()]) add(cwd);
+    if (activeDirectory && !projects.has(activeDirectory)) showSelection(undefined, undefined);
     publish();
+  }
+
+  window.addEventListener("storage", (event) => {
+    if (!initialized || (event.key !== recentKey && event.key !== removedKey)) return;
+    removed = new Set(removedDirectories());
+    reconcile();
   });
 
   return {
+    get initialized() { return initialized; },
     get activeDirectory() { return activeDirectory; },
     get selected() { return selected; },
-    initialize(cwd, defaultDirectory) {
-      if (activeDirectory) return;
-      for (const dir of [defaultDirectory, ...recentDirectories(), cwd]) add(dir);
-      rememberDirectory(cwd);
-      let saved;
-      try {
-        saved = sessionStorage.getItem(storageKey(cwd)) ?? (cwd === defaultDirectory ? sessionStorage.getItem("pi.workspace-session") : null);
-      } catch { /* No remembered selection. */ }
-      showSelection(cwd, saved ? sessionRef(cwd, saved) : undefined);
+    initialize(cwd, fallback) {
+      if (initialized) return;
+      initialized = true;
+      defaultDirectory = fallback;
+      removed = new Set(removedDirectories());
+      for (const dir of [fallback, ...recentDirectories(), cwd]) add(dir);
+      if (projects.has(cwd)) {
+        rememberDirectory(cwd);
+        let saved;
+        try {
+          saved = sessionStorage.getItem(storageKey(cwd)) ?? (cwd === fallback ? sessionStorage.getItem("pi.workspace-session") : null);
+        } catch { /* No remembered selection. */ }
+        showSelection(cwd, saved ? sessionRef(cwd, saved) : undefined);
+      } else onSelect();
       publish();
     },
     addDirectory(cwd) {
-      add(cwd);
+      if (removed.delete(cwd)) rememberRemovedDirectories(removed);
       rememberDirectory(cwd);
+      add(cwd);
+      if (!activeDirectory) showSelection(cwd, undefined);
       publish();
       this.tick();
+    },
+    removeDirectory(cwd) {
+      if (!projects.has(cwd)) return false;
+      removed.add(cwd);
+      rememberRemovedDirectories(removed);
+      // Visibility only: do not send a stop, delete, or other request to the server.
+      reconcile();
+      return true;
     },
     unavailable(id, message) {
       if (selected !== id) return;
@@ -126,13 +152,13 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
         project.loading = true;
         const version = project.version;
         void request("GET", undefined, project.cwd).then(({ sessions }) => {
-          if (version !== project.version) return;
+          if (projects.get(project.cwd) !== project || version !== project.version) return;
           project.sessions = sessions.map((item) => ({ ...item, id: sessionRef(project.cwd, item.id) }));
           project.loaded = true;
           project.error = "";
           publish();
         }).catch((error) => {
-          if (version !== project.version) return;
+          if (projects.get(project.cwd) !== project || version !== project.version) return;
           project.error = error.status === 422 ? error.message : "暂时无法读取会话。";
           publish();
         }).finally(() => {
@@ -143,6 +169,7 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
     },
     selectFork(id) {
       const { cwd } = parseSessionRef(id);
+      if (!projects.has(cwd)) return;
       invalidate(projects.get(cwd));
       select(cwd, id);
     },
@@ -154,6 +181,7 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
       if (existing) { select(cwd, id); return true; }
       try {
         const { id: opened } = await request("POST", id, cwd);
+        if (projects.get(cwd) !== project) return false;
         invalidate(project);
         select(cwd, id ?? sessionRef(cwd, opened));
         onFeedback("");
