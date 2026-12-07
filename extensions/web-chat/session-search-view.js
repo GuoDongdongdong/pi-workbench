@@ -4,20 +4,13 @@ const limit = 50;
 const hint = "搜索工作台中所有项目当前分支里的提问和回复。";
 
 export function groupSearchMatches(directories, matches) {
-  const projects = new Map(directories.map((cwd) => [cwd, { cwd, count: 0, sessions: new Map() }]));
+  const projects = new Map(directories.map((cwd) => [cwd, { cwd, hits: [] }]));
   const visible = matches.filter(({ cwd }) => projects.has(cwd));
   const order = new Map(directories.map((cwd, index) => [cwd, index]));
   // Keep the newest sessions under the existing global cap, then display projects in sidebar order.
   visible.sort((a, b) => (b.modified ?? "").localeCompare(a.modified ?? "") || order.get(a.cwd) - order.get(b.cwd));
-  for (const hit of visible.slice(0, limit)) {
-    const project = projects.get(hit.cwd);
-    if (!project.sessions.has(hit.sessionId)) project.sessions.set(hit.sessionId, { name: hit.name, hits: [] });
-    project.sessions.get(hit.sessionId).hits.push(hit);
-    project.count++;
-  }
-  const groups = [...projects.values()].filter(({ count }) => count).map((project) => ({
-    ...project, sessions: [...project.sessions.values()],
-  }));
+  for (const hit of visible.slice(0, limit)) projects.get(hit.cwd).hits.push(hit);
+  const groups = [...projects.values()].filter(({ hits }) => hits.length);
   return { groups, total: visible.length };
 }
 
@@ -37,24 +30,29 @@ export function createSessionSearchView(headers, getProjects, projectName, openM
     search = undefined;
   }
 
+  function closeSearch() {
+    const restoreFocus = panel.contains(document.activeElement);
+    if (search) feedback.textContent = hint;
+    cancelSearch();
+    panel.hidden = true;
+    if (restoreFocus && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    onClose();
+  }
+
   window.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey === event.metaKey || event.altKey || event.shiftKey
-      || event.key.toLowerCase() !== "f" || document.querySelector("dialog[open]")) return;
+      || event.key.toLowerCase() !== "f" || (panel.hidden && document.querySelector("dialog[open]"))) return;
     event.preventDefault();
-    if (panel.hidden) previousFocus = document.activeElement;
+    if (event.repeat) return;
+    if (!panel.hidden) { closeSearch(); return; }
+    previousFocus = document.activeElement;
     panel.hidden = false;
     if (!input.disabled) {
       input.focus({ preventScroll: true });
       input.select();
     }
   });
-  document.querySelector("#close-message-search").addEventListener("click", () => {
-    if (search) feedback.textContent = hint;
-    cancelSearch();
-    panel.hidden = true;
-    if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
-    onClose();
-  });
+  document.querySelector("#close-message-search").addEventListener("click", closeSearch);
   new ResizeObserver(() => {
     document.documentElement.style.setProperty("--message-search-height", `${panel.offsetHeight}px`);
   }).observe(panel);
@@ -105,7 +103,7 @@ export function createSessionSearchView(headers, getProjects, projectName, openM
         + (incomplete ? " 部分项目未能完整搜索。" : "");
   });
 
-  function projectGroup({ cwd, count, sessions }) {
+  function projectGroup({ cwd, hits }) {
     const item = document.createElement("li");
     const group = document.createElement("details");
     group.className = "message-search-project";
@@ -121,20 +119,11 @@ export function createSessionSearchView(headers, getProjects, projectName, openM
     const name = document.createElement("strong");
     name.textContent = projectName(cwd);
     const badge = document.createElement("small");
-    badge.textContent = `${count} 条`;
+    badge.textContent = `${hits.length} 条`;
     summary.append(name, badge);
     const list = document.createElement("ul");
-    list.className = "message-search-sessions";
-    for (const session of sessions) {
-      const section = document.createElement("li");
-      const title = document.createElement("h3");
-      title.textContent = title.title = session.name;
-      const hits = document.createElement("ul");
-      hits.className = "message-search-hits";
-      hits.append(...session.hits.map(resultRow));
-      section.append(title, hits);
-      list.append(section);
-    }
+    list.className = "message-search-hits";
+    list.append(...hits.map(resultRow));
     group.append(summary, list);
     item.append(group);
     return item;
