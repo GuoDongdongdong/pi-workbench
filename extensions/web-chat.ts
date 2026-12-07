@@ -2,8 +2,10 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { registerLauncherSetup } from "./web-chat/launcher-setup.ts";
 
 export default function webChat(pi: ExtensionAPI) {
+	registerLauncherSetup(pi);
 	let workspace: ChildProcess | undefined;
 	pi.registerCommand("web-chat", {
 		description: "启动当前项目的网页工作台",

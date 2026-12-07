@@ -1,15 +1,15 @@
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, platform } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { findPi } from "./launcher-platform.mjs";
+import { findPi, macLauncherPath } from "./launcher-platform.mjs";
 import { installWindowsLauncher } from "./install-windows-launcher.mjs";
 
 const run = promisify(execFile);
-const applications = join(homedir(), "Applications");
-const app = join(applications, "Pi Workbench.app");
+const app = macLauncherPath();
+const applications = dirname(app);
 
 try {
   if (platform() !== "darwin" && platform() !== "win32") throw new Error("Pi 工作台双击启动器仅适用于 macOS 和 Windows。");

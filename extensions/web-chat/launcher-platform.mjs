@@ -1,6 +1,7 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -35,6 +36,41 @@ export async function findPi({ platform = process.platform, path = process.env.P
     try { await access(cli, constants.R_OK); return cli; } catch { /* The checkout may not have been built. */ }
   }
   throw new Error("找不到 Pi 的 Node.js CLI。请用 npm 安装 @earendil-works/pi-coding-agent 并将安装目录加入 PATH。");
+}
+
+export function macLauncherPath() {
+  return join(homedir(), "Applications", "Pi Workbench.app");
+}
+
+export function windowsLauncherPath(appData) {
+  return join(appData, "Pi Workbench", "PiWorkbench.exe");
+}
+
+export async function installedLauncher() {
+  const platform = process.platform;
+  if (platform === "darwin") {
+    const path = macLauncherPath();
+    return access(join(path, "Contents", "MacOS", "PiWorkbench"), constants.X_OK)
+      .then(() => ({ platform, path }), () => undefined);
+  }
+  if (platform === "win32" && process.env.LOCALAPPDATA) {
+    const path = windowsLauncherPath(process.env.LOCALAPPDATA);
+    return access(path, constants.R_OK).then(() => ({ platform, path }), () => undefined);
+  }
+}
+
+export async function launchInstalledWorkbench({ platform, path }) {
+  if (platform === "darwin") {
+    await run("open", [path]);
+    return;
+  }
+  // The tray app must outlive the Pi session that opened it.
+  const child = spawn(path, [], { detached: true, stdio: "ignore", windowsHide: true });
+  await new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("spawn", resolve);
+  });
+  child.unref();
 }
 
 export function piInvocation(cli) {

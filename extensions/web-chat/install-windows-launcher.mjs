@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { access, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { windowsLauncherPath } from "./launcher-platform.mjs";
 import { createWorkbenchIcon } from "./windows-icon.mjs";
 
 const run = promisify(execFile);
@@ -12,11 +13,12 @@ export async function installWindowsLauncher(settings) {
   if (!appData || !windows) throw new Error("缺少 Windows 的 LOCALAPPDATA 或 SystemRoot 设置。");
   const compiler = await findCompiler(windows);
   const powershell = join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const directory = join(appData, "Pi Workbench");
+  const target = windowsLauncherPath(appData);
+  const directory = dirname(target);
   const temporary = await mkdtemp(join(appData, "pi-workbench-"));
   try {
     const bundle = join(temporary, "bundle");
-    const exe = "PiWorkbench.exe";
+    const exe = basename(target);
     await mkdir(bundle);
     const icon = join(temporary, "pi-workbench.ico");
     await writeFile(icon, createWorkbenchIcon());
@@ -35,7 +37,7 @@ export async function installWindowsLauncher(settings) {
       throw error;
     }
     try {
-      return await createShortcut(powershell, join(directory, exe));
+      return await createShortcut(powershell, target);
     } catch (error) {
       await rm(directory, { recursive: true, force: true });
       throw error;
