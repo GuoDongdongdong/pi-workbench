@@ -91,7 +91,7 @@ input[type="search"], #project-directory, .question-custom textarea, #tree-summa
 }
 #index { min-height: 0; }
 #index[open], #index::details-content { display: flex; flex-direction: column; min-height: 0; }
-#index > summary, #index > .rail-search { flex: none; }
+#index > summary { flex: none; }
 #usage-panel {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem;
   flex-shrink: 0; margin-block-start: auto;
@@ -145,9 +145,6 @@ input[type="search"], #project-directory, .question-custom textarea, #tree-summa
 .project-hint { padding: .3rem .4rem; color: var(--muted); overflow-wrap: anywhere; }
 #index > summary::after { margin-inline-start: .35rem; }
 #count { margin-inline-start: auto; padding-inline: .25rem; color: var(--muted); font: .75rem/1.6 var(--mono); }
-.rail-search { position: relative; margin: .25rem 0 .85rem; color: var(--muted); }
-.rail-search svg { position: absolute; inset: .8rem auto auto .62rem; pointer-events: none; }
-#search { font-size: .875rem; padding-inline-start: 2.15rem; }
 #questions { display: grid; gap: .05rem; min-height: 0; overflow-y: auto; padding: 3px; scrollbar-width: thin; }
 .session-row:has(.session-option[aria-current]), .question[aria-current] { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent); color: var(--ink); }
 #questions small { color: var(--muted); padding: .45rem .35rem; }
@@ -312,12 +309,35 @@ dialog::backdrop { background: var(--scrim); }
 .destructive:not(:disabled):hover { background: color-mix(in srgb, var(--danger) 90%, var(--ink)); }
 .share-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-block-start: .3rem; }
 .share-actions a { color: var(--accent); }
-#session-search, #model-search { margin-top: .6rem; }
+#model-search { margin-top: .6rem; }
+:root { --message-search-width: clamp(17rem, 24vw, 23rem); }
+#message-search-panel {
+  position: fixed; z-index: 5; inset: calc(var(--header-height) + .6rem) .6rem auto auto;
+  display: flex; flex-direction: column; width: min(var(--message-search-width), calc(100vw - 1.2rem));
+  max-height: calc(100dvh - var(--header-height) - 1.2rem); padding: .8rem;
+  border: 1px solid var(--line); border-radius: .85rem; background: var(--surface);
+  box-shadow: 0 .45rem 1.5rem var(--shadow); overflow: auto;
+}
+#message-search-panel .picker-header h2 { font-size: 1rem; }
+#message-search-panel .picker-header, .message-search-form, #message-search-feedback { flex: none; }
+#show-pending-question { margin-inline-start: auto; }
+@media (width > 1000px) {
+  :root:has(#message-search-panel:not([hidden])) .conversation-rail { width: var(--message-search-width); visibility: hidden; }
+}
+@media (width <= 1000px) {
+  #message-search-panel { max-height: min(42dvh, calc(100dvh - var(--header-height) - 1.2rem)); }
+  :root:has(#message-search-panel:not([hidden])) {
+    scroll-padding-block-start: calc(var(--header-height) + var(--message-search-height, 0px) + 1rem);
+  }
+}
 .message-search-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; margin-block-start: .75rem; }
 #message-search-feedback { color: var(--muted); font-size: .875rem; }
-#message-search-results { display: grid; gap: .35rem; list-style: none; padding: 0; margin: 0; }
+#message-search-results { display: grid; gap: .35rem; list-style: none; padding: 3px; margin: 0; overflow: auto; overscroll-behavior: contain; }
+#message-search-results:empty { display: none; }
 .message-search-result { display: grid; gap: .25rem; width: 100%; border-color: var(--line); text-align: start; overflow-wrap: anywhere; }
+.message-search-result strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-search-result span { font-size: .875rem; }
+.message-search-result[aria-current="true"] { border-color: var(--accent); }
 .message-search-result mark { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 #sessions, #model-options { display: grid; gap: .35rem; margin-top: .6rem; padding: 3px; }
 #sessions { grid-template-columns: minmax(0, 1fr); }
@@ -340,7 +360,6 @@ dialog::backdrop { background: var(--scrim); }
 .tree-current { margin-inline-start: auto; flex: none; color: var(--muted); font-size: .75rem; }
 #session-picker #sessions, #model-options { max-height: max(5rem, calc(55dvh - 6rem)); }
 #model-options [aria-current] { background: var(--accent-soft); opacity: 1; }
-#session-rail #session-search { flex: none; margin-top: .25rem; font-size: .875rem; }
 #session-feedback { font-size: .8rem; }
 #sessions > small { color: var(--muted); }
 .session-option { display: grid; min-width: 0; gap: .15rem; padding-inline: .45rem; font-size: .875rem; text-align: start; }

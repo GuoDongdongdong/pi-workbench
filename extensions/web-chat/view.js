@@ -34,7 +34,6 @@ const activityElapsed = document.querySelector("#activity-elapsed");
 const index = document.querySelector("#index");
 const questions = document.querySelector("#questions");
 const count = document.querySelector("#count");
-const search = document.querySelector("#search");
 const conversation = document.querySelector(".conversation");
 const composer = document.querySelector("#composer");
 const promptInput = document.querySelector("#prompt");
@@ -42,6 +41,7 @@ const stopRun = document.querySelector("#stop-run");
 const stopQuestionRun = document.querySelector("#stop-question-run");
 const questionDialog = document.querySelector("#question-dialog");
 const questionFeedback = document.querySelector("#question-feedback");
+const showPendingQuestion = document.querySelector("#show-pending-question");
 const error = document.querySelector("#error");
 const attachments = createAttachmentsView(composer, (message) => { error.textContent = message; });
 const usage = document.querySelector("#usage");
@@ -57,10 +57,9 @@ const sessionRail = document.querySelector("#session-rail");
 const sessionContent = document.querySelector("#session-content");
 const closeSessions = document.querySelector("#close-sessions");
 const picker = document.querySelector("#session-picker");
-const sessionSearch = document.querySelector("#session-search");
 const sessionFeedback = document.querySelector("#session-feedback");
 const sessionList = document.querySelector("#sessions");
-const messageSearchDialog = document.querySelector("#message-search-dialog");
+const messageSearchPanel = document.querySelector("#message-search-panel");
 const tokenCount = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 });
 const thinkingLevel = { off: "关", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最高" };
 const DEFAULT_EDITOR_KEYBINDINGS = { thinkingLower: "ArrowLeft", thinkingHigher: "ArrowRight" };
@@ -137,6 +136,7 @@ let groups = [];
 let sessionListSignature;
 let loadingDeletePreview;
 let pendingMessageJump;
+let revealQuestionFor;
 const seenCompletions = new Map();
 const playCompletion = createCompletionSound();
 const workspace = createWorkspaceView(headers, () => {
@@ -164,6 +164,8 @@ const workspace = createWorkspaceView(headers, () => {
   modelPicker.close();
   if (workspace.selected && mobile.matches) sessionRail.open = false;
   canSend = canSteer = canAbort = stopping = false;
+  revealQuestionFor = undefined;
+  showPendingQuestion.hidden = true;
   updateQuestion(undefined, sessionId);
   updateExtensions(undefined);
   activity.hidden = true;
@@ -176,22 +178,20 @@ const workspace = createWorkspaceView(headers, () => {
   if (connected) for (const group of items) for (const item of group.sessions) playCompletion(item);
   renderSessions();
 });
-const updateSessionSearch = createSessionSearchView(headers, () => groups.map(({ cwd }) => cwd), projectName, async (hit) => {
-  if (!connected || switchingHere || openingWorkspace || !groups.some(({ cwd }) => cwd === hit.cwd)) return;
-  if (workspace.selected !== hit.sessionId && !await openWorkspace(hit.sessionId, hit.cwd)) return;
-  return () => {
-    if (workspace.selected !== hit.sessionId) return;
+createSessionSearchView(headers, () => groups.map(({ cwd }) => cwd), projectName, async (hit) => {
+  if (!connected || switchingHere || openingWorkspace || !groups.some(({ cwd }) => cwd === hit.cwd)) return false;
+  if (workspace.selected !== hit.sessionId && !await openWorkspace(hit.sessionId, hit.cwd)) return false;
+  if (workspace.selected !== hit.sessionId) return false;
+  clearMessageJump();
+  const timer = setTimeout(() => {
     clearMessageJump();
-    const timer = setTimeout(() => {
-      clearMessageJump();
-      error.textContent = "未能加载目标消息，请重试。";
-    }, 12_000);
-    pendingMessageJump = { ...hit, timer };
-    requestPoll();
-  };
-});
+    error.textContent = "未能加载目标消息，请重试。";
+  }, 12_000);
+  pendingMessageJump = { ...hit, timer };
+  requestPoll();
+  return true;
+}, requestPoll);
 createProjectView(headers, (cwd) => {
-  sessionSearch.value = "";
   workspace.addDirectory(cwd);
   expandProject(cwd);
   sessionFeedback.textContent = "";
@@ -275,7 +275,11 @@ document.querySelector("#question-switch").addEventListener("click", () => {
   if (picker.open) return;
   picker.append(sessionContent);
   picker.showModal();
-  sessionSearch.focus();
+  closeSessions.focus();
+});
+showPendingQuestion.addEventListener("click", () => {
+  revealQuestionFor = workspace.selected;
+  requestPoll();
 });
 const commandMenu = createCommandMenu(promptInput, document.querySelector("#command-menu"), async () => {
   if (!sessionId) throw new Error();
@@ -495,17 +499,14 @@ function updateHistory(history) {
 }
 
 function updateIndex() {
-  const filter = search.value.toLocaleLowerCase().trim();
   const scrollTop = questions.scrollTop;
   const wasAtLatest = questions.scrollHeight - scrollTop - questions.clientHeight <= 4;
   const items = document.createDocumentFragment();
-  let matched = 0;
   const total = rows.at(-1)?.round ?? 0;
   for (const row of rows) {
     if (row.message.role !== "user") continue;
     const text = row.message.blocks.filter((block) => block.type === "text").map((block) => block.text).join(" ");
     const preview = text.replace(/\s+/g, " ").trim() || "[图片提问]";
-    if (!preview.toLocaleLowerCase().includes(filter)) continue;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "question";
@@ -524,20 +525,19 @@ function updateIndex() {
     button.title = preview;
     if (row === selected) button.setAttribute("aria-current", "true");
     items.append(button);
-    matched++;
   }
-  count.textContent = filter ? `${matched} / ${total}` : String(total);
-  if (!matched) {
+  count.textContent = String(total);
+  if (!total) {
     const hint = document.createElement("small");
-    hint.textContent = filter ? "没有匹配的提问" : "暂无提问";
+    hint.textContent = "暂无提问";
     items.append(hint);
   }
   questions.replaceChildren(items);
-  questions.scrollTop = !filter && wasAtLatest ? questions.scrollHeight : scrollTop;
+  questions.scrollTop = wasAtLatest ? questions.scrollHeight : scrollTop;
 }
 
 index.addEventListener("toggle", () => {
-  if (index.open && !search.value.trim()) questions.scrollTop = questions.scrollHeight;
+  if (index.open) questions.scrollTop = questions.scrollHeight;
 });
 function findJumpRow(id) {
   return rows.find(({ message }) => message.id === id);
@@ -595,10 +595,6 @@ questions.addEventListener("click", (event) => {
   if (!row) return;
   recordJump(row.message.id);
   selectJumpRow(row);
-});
-search.addEventListener("input", () => {
-  updateIndex();
-  questions.scrollTop = search.value.trim() ? 0 : questions.scrollHeight;
 });
 updateIndex();
 
@@ -682,7 +678,6 @@ function changeSession(next) {
     updateHistory([]);
     updateLive(undefined);
     updateCompaction(undefined);
-    search.value = "";
     updateIndex();
     error.textContent = "";
     follow = true;
@@ -765,7 +760,6 @@ function updateControls() {
   }
   attachments.enable(connected && sessionId !== undefined && workspace.selected === sessionId);
   addProject.disabled = !connected;
-  updateSessionSearch(connected && groups.length > 0);
   shareButton.disabled = !canSend || !canSubmit() || !leaf || rows.length === 0;
   editPromptButton.disabled = !canEditPrompt();
   editPromptButton.title = editPromptButton.disabled ? "当前暂不可编辑" : "编辑最后一条提问";
@@ -993,7 +987,12 @@ async function refreshState() {
   canSteer = !!controls?.canSteer;
   stopping = !!controls?.stopping;
   workspace.tick();
-  updateQuestion(connected && !editPromptDialog.open && !messageSearchDialog.open ? question : undefined, sessionId);
+  // A search jump into a waiting session should not cover the target with a modal.
+  // The question stays available in the composer and reopens normally when search closes.
+  const deferQuestion = !messageSearchPanel.hidden && !questionDialog.open && (revealQuestionFor === undefined || revealQuestionFor !== sessionId);
+  showPendingQuestion.hidden = !connected || !question || !deferQuestion;
+  updateQuestion(connected && !editPromptDialog.open && !deferQuestion ? question : undefined, sessionId);
+  revealQuestionFor = undefined;
   updateQuota(connected ? sessionId : undefined);
   if (status.textContent !== (connectionStatus ?? "")) status.textContent = connectionStatus ?? "";
   status.hidden = connected;
@@ -1221,7 +1220,7 @@ async function submitCommand(text, draft) {
   if (result?.action === "models") modelPicker.open(target, result);
   if (result?.action === "sessions") {
     sessionRail.open = true;
-    sessionSearch.focus();
+    sessionList.focus();
   }
   if (result?.action === "usage") {
     usageHeading.scrollIntoView({ block: "nearest" });
@@ -1234,13 +1233,12 @@ function endpoint(action, target) {
 }
 
 function renderSessions() {
-  const filter = sessionSearch.value.trim().toLocaleLowerCase();
   const list = document.createDocumentFragment();
   const currentId = workspace.selected;
   const active = workspace.activeDirectory;
   const visible = groups.map(({ cwd, sessions, loaded, error }) => ({
-    cwd, loaded, error, total: sessions.length,
-    sessions: sessions.filter(({ name }) => name.toLocaleLowerCase().includes(filter)).map((item) => ({
+    cwd, loaded, error,
+    sessions: sessions.map((item) => ({
       ...item, badge: item.state === "waiting" || item.state === "running" ? item.state
         : item.completionId && item.completionId !== seenCompletions.get(item.id) ? "finished" : undefined,
     })),
@@ -1248,18 +1246,17 @@ function renderSessions() {
   const currentDeletable = canDelete();
   const changingSelection = switchingHere || openingWorkspace;
   const blocked = changingSelection || !connected;
-  const signature = JSON.stringify([visible, active, currentId, changingSelection, blocked, currentDeletable, !!filter]);
+  const signature = JSON.stringify([visible, active, currentId, changingSelection, blocked, currentDeletable]);
   if (sessionListSignature === signature) return;
   sessionListSignature = signature;
   const focused = sessionList.contains(document.activeElement) ? document.activeElement : undefined;
   let restoreFocus;
-  for (const { cwd, sessions, total, loaded, error } of visible) {
-    if (filter && loaded && !error && !sessions.length) continue;
+  for (const { cwd, sessions, loaded, error } of visible) {
     const group = document.createElement("details");
     group.className = "project-group";
     group.dataset.project = cwd;
     group.toggleAttribute("data-active", cwd === active);
-    group.open = !!filter || !collapsedProjects.has(cwd);
+    group.open = !collapsedProjects.has(cwd);
     const summary = document.createElement("summary");
     summary.className = "disclosure";
     summary.title = cwd;
@@ -1269,7 +1266,7 @@ function renderSessions() {
     name.textContent = projectName(cwd);
     const count = document.createElement("span");
     count.className = "project-count";
-    count.textContent = String(filter ? sessions.length : total);
+    count.textContent = String(sessions.length);
     count.setAttribute("aria-label", `${count.textContent} 个会话`);
     summary.append(name, count);
     const create = document.querySelector("#new-session-button").content.firstElementChild.cloneNode(true);
@@ -1309,13 +1306,13 @@ function renderSessions() {
     body.append(group, actions);
     list.append(body);
   }
-  if (!list.childElementCount && (filter || (workspace.initialized && !groups.length))) {
+  if (workspace.initialized && !groups.length) {
     const hint = document.createElement("small");
-    hint.textContent = groups.length ? "没有匹配的会话" : "暂无项目。";
+    hint.textContent = "暂无项目。";
     list.append(hint);
   }
   sessionList.replaceChildren(list);
-  if (focused && !switchingHere) (restoreFocus ?? sessionSearch).focus({ preventScroll: true });
+  if (focused && !switchingHere) (restoreFocus ?? sessionList).focus({ preventScroll: true });
 }
 
 function sessionRow(session, currentId, blocked, currentDeletable, focused) {
@@ -1391,9 +1388,8 @@ function expandProject(cwd) {
 closeSessions.addEventListener("click", () => picker.close());
 picker.addEventListener("close", () => sessionRail.append(sessionContent));
 picker.addEventListener("cancel", (event) => { if (switchingHere) event.preventDefault(); });
-sessionSearch.addEventListener("input", renderSessions);
 sessionList.addEventListener("toggle", ({ target }) => {
-  if (!target.matches(".project-group") || sessionSearch.value.trim()) return;
+  if (!target.matches(".project-group")) return;
   if (target.open) collapsedProjects.delete(target.dataset.project);
   else collapsedProjects.add(target.dataset.project);
 }, true);

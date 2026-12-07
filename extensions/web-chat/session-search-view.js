@@ -3,28 +3,42 @@ import { projectHeaders } from "./project-view.js";
 const limit = 50;
 const hint = "搜索工作台中所有项目当前分支里的提问和回复。";
 
-export function createSessionSearchView(headers, getProjects, projectName, openMatch) {
-  const trigger = document.querySelector("#open-message-search");
-  const dialog = document.querySelector("#message-search-dialog");
+export function createSessionSearchView(headers, getProjects, projectName, openMatch, onClose) {
+  const panel = document.querySelector("#message-search-panel");
   const input = document.querySelector("#message-search-query");
   const form = input.form;
   const feedback = document.querySelector("#message-search-feedback");
   const results = document.querySelector("#message-search-results");
   let search;
   let opening = false;
+  let previousFocus;
 
   function cancelSearch() {
     search?.abort();
     search = undefined;
   }
 
-  trigger.addEventListener("click", () => {
-    dialog.showModal();
-    input.select();
+  window.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey === event.metaKey || event.altKey || event.shiftKey
+      || event.key.toLowerCase() !== "f" || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    if (panel.hidden) previousFocus = document.activeElement;
+    panel.hidden = false;
+    if (!input.disabled) {
+      input.focus({ preventScroll: true });
+      input.select();
+    }
   });
-  document.querySelector("#close-message-search").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("cancel", (event) => { if (opening) event.preventDefault(); });
-  dialog.addEventListener("close", cancelSearch);
+  document.querySelector("#close-message-search").addEventListener("click", () => {
+    if (search) feedback.textContent = hint;
+    cancelSearch();
+    panel.hidden = true;
+    if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    onClose();
+  });
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty("--message-search-height", `${panel.offsetHeight}px`);
+  }).observe(panel);
   input.addEventListener("input", () => {
     cancelSearch();
     results.replaceChildren();
@@ -62,7 +76,7 @@ export function createSessionSearchView(headers, getProjects, projectName, openM
         } catch { incomplete++; }
       }
     }));
-    if (search !== request || !dialog.open) return;
+    if (search !== request || panel.hidden) return;
     search = undefined;
     const projects = new Set(getProjects());
     const visible = matches.filter(({ cwd }) => projects.has(cwd));
@@ -80,7 +94,7 @@ export function createSessionSearchView(headers, getProjects, projectName, openM
     button.type = "button";
     button.className = "message-search-result";
     const heading = document.createElement("strong");
-    heading.textContent = `${projectName(hit.cwd)} / ${hit.name}`;
+    heading.textContent = heading.title = `${projectName(hit.cwd)} / ${hit.name}`;
     const excerpt = document.createElement("span");
     const mark = document.createElement("mark");
     mark.textContent = hit.match;
@@ -89,26 +103,22 @@ export function createSessionSearchView(headers, getProjects, projectName, openM
     button.addEventListener("click", async () => {
       if (opening) return;
       opening = true;
-      const close = document.querySelector("#close-message-search");
-      input.disabled = close.disabled = true;
+      input.disabled = true;
       feedback.textContent = "正在打开会话…";
       try {
-        const jump = await openMatch(hit);
-        if (jump) {
+        if (await openMatch(hit)) {
+          results.querySelector("[aria-current]")?.removeAttribute("aria-current");
+          button.setAttribute("aria-current", "true");
           feedback.textContent = "可继续选择其他匹配消息。";
-          dialog.close();
-          jump();
         } else feedback.textContent = "无法打开会话，可能已移除或删除。";
       } catch {
         feedback.textContent = "无法打开会话，请重试。";
       } finally {
         opening = false;
-        input.disabled = close.disabled = false;
+        input.disabled = false;
       }
     });
     row.append(button);
     return row;
   }
-
-  return (enabled) => { trigger.disabled = !enabled; };
 }

@@ -14,7 +14,6 @@
       <img class="workbench-icon" src="/pi-workbench.svg" width="32" height="32" alt="Pi 工作台">
       <div class="top-actions" role="group" aria-label="会话操作">
         <a id="open-observability" class="quiet disclosure-link" href="/observability">可观测性</a>
-        <button id="open-message-search" class="quiet" type="button" aria-haspopup="dialog" disabled>全局搜索</button>
         <button id="share-session" class="quiet" type="button" disabled>分享</button>
         <details id="extensions-panel">
           <summary class="quiet disclosure">扩展</summary>
@@ -33,10 +32,8 @@
         <summary class="disclosure mobile-projects-toggle">项目列表</summary>
         <div id="session-content">
           <button id="add-project" class="quiet" type="button" aria-haspopup="dialog" disabled>＋ 添加项目</button>
-          <label for="session-search" class="sr-only">搜索会话</label>
-          <input id="session-search" type="search" placeholder="筛选会话标题">
           <p id="session-feedback" role="status"></p>
-          <nav id="sessions" aria-label="项目列表"></nav>
+          <nav id="sessions" aria-label="项目列表" tabindex="-1"></nav>
         </div>
       </details>
       <template id="new-session-button">
@@ -59,7 +56,7 @@
       <section id="messages" class="hide-tools" aria-label="会话消息"></section>
       <form id="composer">
         <p id="status" role="status">正在连接</p>
-        <div id="activity" hidden><span id="activity-text" role="status"></span><time id="activity-elapsed" aria-label="已用时间" hidden></time></div>
+        <div id="activity" hidden><span id="activity-text" role="status"></span><time id="activity-elapsed" aria-label="已用时间" hidden></time><button id="show-pending-question" class="quiet" type="button" hidden>查看待答问题</button></div>
         <div id="file-menu" class="composer-menu" aria-label="文件路径建议" hidden></div>
         <div id="command-menu" class="composer-menu" aria-label="斜杠命令建议" hidden></div>
         <ul id="image-attachments" aria-label="待发送图片" hidden></ul>
@@ -87,11 +84,6 @@
     <aside class="conversation-rail" aria-label="当前对话导航和用量">
       <details id="index" open>
         <summary class="disclosure">提问目录 <span id="count">0</span></summary>
-        <div class="rail-search">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5"/><path d="m12 12 4 4"/></svg>
-          <label for="search" class="sr-only">搜索提问</label>
-          <input id="search" type="search" placeholder="搜索本次对话">
-        </div>
         <nav id="questions" aria-label="提问目录"></nav>
       </details>
       <section id="usage-panel" aria-labelledby="usage-heading">
@@ -147,19 +139,19 @@
       </div>
     </form>
   </dialog>
-  <dialog id="message-search-dialog" aria-labelledby="message-search-title">
+  <aside id="message-search-panel" aria-labelledby="message-search-title" hidden>
     <div class="picker-header">
       <h2 id="message-search-title">全局搜索会话消息</h2>
       <button id="close-message-search" class="quiet" type="button">关闭</button>
     </div>
     <form class="message-search-form">
       <label for="message-search-query" class="sr-only">消息关键词</label>
-      <input id="message-search-query" type="search" placeholder="输入关键词，搜索提问和回复" maxlength="120" required autofocus>
+      <input id="message-search-query" type="search" placeholder="输入关键词，搜索提问和回复" maxlength="120" required>
       <button class="primary" type="submit">搜索</button>
     </form>
     <p id="message-search-feedback" role="status">搜索工作台中所有项目的会话正文。</p>
     <ul id="message-search-results" aria-label="匹配的消息"></ul>
-  </dialog>
+  </aside>
   <dialog id="project-dialog" aria-labelledby="project-title">
     <div class="picker-header"><h2 id="project-title">添加项目</h2></div>
     <form>
@@ -328,6 +320,7 @@
     </dl>
     <h3>命令与弹窗</h3>
     <dl>
+      <dt><kbd>Ctrl</kbd> + <kbd>F</kbd> / <kbd>⌘F</kbd></dt><dd>打开右侧全局搜索，按关键词查找各项目的会话消息。</dd>
       <dt><kbd>/</kbd></dt><dd>打开斜杠命令建议。用 <kbd>//</kbd> 开头可发送普通文字。</dd>
       <dt><kbd>↑</kbd> / <kbd>↓</kbd></dt><dd>在命令建议中选择命令。</dd>
       <dt><kbd>Tab</kbd> / <kbd>Enter</kbd></dt><dd>补全建议中的命令；Enter 仅在已选中建议时补全。</dd>
