@@ -9,6 +9,7 @@ import { createFileMentionSearch } from "./file-mentions.ts";
 import { pairBrowser } from "./pairing.ts";
 import { directoryKey, validateDirectory } from "./project-directory.mjs";
 import { startServer, type WorkspaceHostRoutes, type WorkspaceRoutes } from "./server.ts";
+import { searchLimit, searchSavedSession, searchTerm, type SearchResults } from "./session-search.ts";
 import { createWorkspaceWorker } from "./workspace-worker.ts";
 
 export default function workspaceExtension(pi: ExtensionAPI) {
@@ -102,6 +103,29 @@ function createProject(cwd: string, cli: string, codexQuota: ReturnType<typeof c
 		cwd,
 		get: (id) => stopping.has(id) ? undefined : active.get(id)?.routes,
 		list,
+		async searchMessages(query, signal) {
+			const term = searchTerm(query);
+			const result: SearchResults = { matches: [], truncated: false, incomplete: false };
+			const sessions = await list();
+			const saved = new Map(cached.map((session) => [session.id, session.path]));
+			for (const { id, name, modified } of sessions) {
+				if (signal.aborted) { result.incomplete = true; break; }
+				const worker = active.get(id);
+				const path = saved.get(id);
+				const limit = searchLimit + 1 - result.matches.length;
+				try {
+					const hits = worker ? await worker.searchMessages(term, limit, signal)
+						: path ? await searchSavedSession(path, id, cwd, term, limit, signal) : [];
+					result.matches.push(...hits.map((hit) => ({ ...hit, sessionId: id, name, modified })));
+				} catch { result.incomplete = true; }
+				if (result.matches.length > searchLimit) {
+					result.truncated = true;
+					result.matches.length = searchLimit;
+					break;
+				}
+			}
+			return result;
+		},
 		fileMentions: createFileMentionSearch(cwd),
 		open(id) {
 			if (closing) return Promise.reject(new Error("工作台正在关闭。"));

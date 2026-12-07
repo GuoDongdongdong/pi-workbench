@@ -14,6 +14,7 @@
       <img class="workbench-icon" src="/pi-workbench.svg" width="32" height="32" alt="Pi 工作台">
       <div class="top-actions" role="group" aria-label="会话操作">
         <a id="open-observability" class="quiet disclosure-link" href="/observability">可观测性</a>
+        <button id="open-message-search" class="quiet" type="button" aria-haspopup="dialog" disabled>全局搜索</button>
         <button id="share-session" class="quiet" type="button" disabled>分享</button>
         <details id="extensions-panel">
           <summary class="quiet disclosure">扩展</summary>
@@ -33,7 +34,7 @@
         <div id="session-content">
           <button id="add-project" class="quiet" type="button" aria-haspopup="dialog" disabled>＋ 添加项目</button>
           <label for="session-search" class="sr-only">搜索会话</label>
-          <input id="session-search" type="search" placeholder="搜索各项目的会话">
+          <input id="session-search" type="search" placeholder="筛选会话标题">
           <p id="session-feedback" role="status"></p>
           <nav id="sessions" aria-label="项目列表"></nav>
         </div>
@@ -145,6 +146,19 @@
         <button id="submit-question" class="primary" type="submit">提交答案</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="message-search-dialog" aria-labelledby="message-search-title">
+    <div class="picker-header">
+      <h2 id="message-search-title">全局搜索会话消息</h2>
+      <button id="close-message-search" class="quiet" type="button">关闭</button>
+    </div>
+    <form class="message-search-form">
+      <label for="message-search-query" class="sr-only">消息关键词</label>
+      <input id="message-search-query" type="search" placeholder="输入关键词，搜索提问和回复" maxlength="120" required autofocus>
+      <button class="primary" type="submit">搜索</button>
+    </form>
+    <p id="message-search-feedback" role="status">搜索工作台中所有项目的会话正文。</p>
+    <ul id="message-search-results" aria-label="匹配的消息"></ul>
   </dialog>
   <dialog id="project-dialog" aria-labelledby="project-title">
     <div class="picker-header"><h2 id="project-title">添加项目</h2></div>

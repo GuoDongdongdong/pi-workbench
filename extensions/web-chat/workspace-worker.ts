@@ -13,6 +13,7 @@ import { type ShareMode, type ShareResult, shareRpcCommand, shareRpcNotice } fro
 import { type CommandResult, modelChoices, stepThinkingLevel, webCommands } from "./slash-commands.ts";
 import { displayBranch, type DisplayMessage } from "./transcript.ts";
 import { createUpdates } from "./updates.ts";
+import { matchMessage, type MessageMatch } from "./session-search.ts";
 import { startRpcWorker } from "./workspace-rpc.ts";
 
 type Dialog = Extract<RpcExtensionUIRequest, { method: "select" | "input" | "confirm" | "editor" }>;
@@ -157,6 +158,18 @@ export function createWorkspaceWorker(id: string, cli: string, cwd: string, args
 	return {
 		routes,
 		ready: refresh,
+		async searchMessages(term: RegExp, limit: number, signal: AbortSignal) {
+			await refresh();
+			signal.throwIfAborted();
+			const matches: MessageMatch[] = [];
+			for (let i = history.length - 1; i >= 0 && matches.length < limit; i--) {
+				const { id, role, blocks } = history[i];
+				if (role !== "user" && role !== "assistant") continue;
+				const hit = matchMessage(id, role, blocks.flatMap((block) => block.type === "text" ? [block.text] : []).join(" "), term);
+				if (hit) matches.push(hit);
+			}
+			return matches;
+		},
 		async deletionTarget() {
 			// A snapshot started before the last turn settled may still be loading.
 			await refreshing;

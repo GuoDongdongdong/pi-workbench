@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { projectHeader } from "./project-directory.mjs";
 import { parseSessionRef, sessionRef } from "./session-ref.js";
+import type { SearchResults } from "./session-search.ts";
 import { parseImagePrompt } from "./prompt-images.ts";
 import { chooseProjectFolder } from "./folder-picker.ts";
 import type { CodexQuota } from "./codex-quota.ts";
@@ -43,6 +44,7 @@ export type WorkspaceRoutes = {
 	cwd: string;
 	get: (id: string) => ChatRoutes | undefined;
 	list: () => Promise<object[]>;
+	searchMessages: (query: string, signal: AbortSignal) => Promise<SearchResults>;
 	editPrompt: (id: string, edit: ConfirmedPromptEdit) => Promise<PromptEditResult>;
 	selectPromptVersion: (id: string, selection: PromptVersionSelection) => Promise<PromptVersionResult>;
 	isRewriting: (id: string) => boolean;
@@ -92,6 +94,7 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 				["/question-view.js", "question-view.js", "text/javascript"],
 				["/workspace-view.js", "workspace-view.js", "text/javascript"],
 				["/project-view.js", "project-view.js", "text/javascript"],
+				["/session-search-view.js", "session-search-view.js", "text/javascript"],
 				["/session-ref.js", "session-ref.js", "text/javascript"],
 				["/restart-view.js", "restart-view.js", "text/javascript"],
 				["/share-view.js", "share-view.js", "text/javascript"],
@@ -254,6 +257,15 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 			} catch (error) {
 				return json(res, { error: error instanceof Error ? error.message : "无法打开会话。" }, 422);
 			}
+		}
+		if (req.method === "GET" && url.pathname === "/search-messages") {
+			const query = url.searchParams.get("q")?.trim();
+			if (id !== null || !query || query.length > 120) return json(res, { error: "请输入 1 到 120 个字符的关键词。" }, 400);
+			const abort = new AbortController();
+			res.once("close", () => abort.abort());
+			const result = await workspace.searchMessages(query, AbortSignal.any([abort.signal, AbortSignal.timeout(12_000)]));
+			if (abort.signal.aborted) return;
+			return json(res, { ...result, matches: result.matches.map((hit) => ({ ...hit, sessionId: sessionRef(workspace.cwd, hit.sessionId) })) });
 		}
 		if (req.method === "POST" && url.pathname === "/session") {
 			if (!id) return res.writeHead(400).end();

@@ -33,7 +33,9 @@ test("workspace routes keep projects separate even when Pi's storage paths colli
   assert.equal(SessionManager.create(b).getSessionDir(), dir);
   for (const [cwd, id] of [[a, "only-a"], [b, "only-b"]]) {
     const header = { type: "session", version: 3, id, cwd, timestamp: "2026-01-01T00:00:00.000Z" };
-    await writeFile(join(dir, `${id}.jsonl`), `${JSON.stringify(header)}\n`);
+    const prompt = { type: "message", id: "prompt", parentId: null, timestamp: header.timestamp,
+      message: { role: "user", content: `项目关键字 ${id}`, timestamp: Date.parse(header.timestamp) } };
+    await writeFile(join(dir, `${id}.jsonl`), `${[header, prompt].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
   }
   await assert.rejects(validateDirectory(join(dir, "only-a.jsonl")), /不是文件夹/);
 
@@ -44,6 +46,10 @@ test("workspace routes keep projects separate even when Pi's storage paths colli
   assert.equal(projectB.cwd, b);
   assert.deepEqual((await projectA.list()).map(({ id }) => id), ["only-a"]);
   assert.deepEqual((await projectB.list()).map(({ id }) => id), ["only-b"]);
+  const signal = AbortSignal.timeout(3000);
+  const results = await Promise.all([projectA, projectB].map((project) => project.searchMessages("项目关键字", signal)));
+  assert.deepEqual(results.map(({ matches }) => matches.map(({ sessionId, messageId }) => [sessionId, messageId])),
+    [[["only-a", "prompt"]], [["only-b", "prompt"]]]);
   const opening = projectB.open("only-a");
   assert.equal(workspace.routes.busy(), true);
   assert.equal(workspace.routes.restart(), undefined);
@@ -65,7 +71,10 @@ test("HTTP actions stay in their referenced directory when session IDs match", a
       fork: () => ({ kind: "forked", id: "new-id", draft: "fixture" }),
       submit: (prompt) => { writes.push([cwd, prompt]); return true; },
     };
-    return [cwd, { cwd, get: (id) => id === chat.sessionId ? chat : undefined, isRewriting: () => false }];
+    return [cwd, {
+      cwd, get: (id) => id === chat.sessionId ? chat : undefined, isRewriting: () => false,
+      searchMessages: async (query) => ({ matches: [{ sessionId: "same-id", messageId: "reply", name: cwd, match: query }], truncated: false, incomplete: false }),
+    }];
   }));
   const token = "0".repeat(64);
   const server = await startServer(token, {
@@ -86,6 +95,15 @@ test("HTTP actions stay in their referenced directory when session IDs match", a
     return res.json();
   }));
   assert.deepEqual(snapshots, refs.map((sessionId, i) => ({ sessionId, name: directories[i] })));
+  const searchUrl = `${origin}/search-messages?q=${encodeURIComponent("关键词")}`;
+  assert.equal((await fetch(searchUrl)).status, 403);
+  assert.equal((await fetch(`${origin}/search-messages`, { headers })).status, 400);
+  const found = await Promise.all(directories.map(async (cwd) => {
+    const response = await fetch(searchUrl, { headers: { ...headers, "x-pi-workbench-directory": encodeURIComponent(cwd) } });
+    assert.equal(response.status, 200);
+    return (await response.json()).matches[0];
+  }));
+  assert.deepEqual(found, refs.map((sessionId, i) => ({ sessionId, name: directories[i], messageId: "reply", match: "关键词" })));
   const sent = await Promise.all(refs.map((id, i) => fetch(endpoint("prompt", id), { method: "POST", headers, body: `prompt-${i}` })));
   assert.deepEqual(sent.map(({ status }) => status), [202, 202]);
   assert.deepEqual(writes.sort(([a], [b]) => a.localeCompare(b)), directories.map((cwd, i) => [cwd, `prompt-${i}`]));

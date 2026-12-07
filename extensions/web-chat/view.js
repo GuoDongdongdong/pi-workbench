@@ -19,6 +19,7 @@ import { createQuestionView } from "./question-view.js";
 import { createQuotaView } from "./quota-view.js";
 import { createRestartView } from "./restart-view.js";
 import { parseSessionRef } from "./session-ref.js";
+import { createSessionSearchView } from "./session-search-view.js";
 import { createShareView } from "./share-view.js";
 import { createWorkspaceView } from "./workspace-view.js";
 
@@ -59,6 +60,7 @@ const picker = document.querySelector("#session-picker");
 const sessionSearch = document.querySelector("#session-search");
 const sessionFeedback = document.querySelector("#session-feedback");
 const sessionList = document.querySelector("#sessions");
+const messageSearchDialog = document.querySelector("#message-search-dialog");
 const tokenCount = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 });
 const thinkingLevel = { off: "关", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最高" };
 const DEFAULT_EDITOR_KEYBINDINGS = { thinkingLower: "ArrowLeft", thinkingHigher: "ArrowRight" };
@@ -134,10 +136,12 @@ let connected = false;
 let groups = [];
 let sessionListSignature;
 let loadingDeletePreview;
+let pendingMessageJump;
 const seenCompletions = new Map();
 const playCompletion = createCompletionSound();
 const workspace = createWorkspaceView(headers, () => {
   const { activeDirectory } = workspace;
+  if (pendingMessageJump && workspace.selected !== pendingMessageJump.sessionId) clearMessageJump();
   // cwd is just the initial focus on reload; it does not filter the sidebar.
   const url = new URL(location.href);
   if (activeDirectory) url.searchParams.set("cwd", activeDirectory);
@@ -171,6 +175,20 @@ const workspace = createWorkspaceView(headers, () => {
   groups = items;
   if (connected) for (const group of items) for (const item of group.sessions) playCompletion(item);
   renderSessions();
+});
+const updateSessionSearch = createSessionSearchView(headers, () => groups.map(({ cwd }) => cwd), projectName, async (hit) => {
+  if (!connected || switchingHere || openingWorkspace || !groups.some(({ cwd }) => cwd === hit.cwd)) return;
+  if (workspace.selected !== hit.sessionId && !await openWorkspace(hit.sessionId, hit.cwd)) return;
+  return () => {
+    if (workspace.selected !== hit.sessionId) return;
+    clearMessageJump();
+    const timer = setTimeout(() => {
+      clearMessageJump();
+      error.textContent = "未能加载目标消息，请重试。";
+    }, 12_000);
+    pendingMessageJump = { ...hit, timer };
+    requestPoll();
+  };
 });
 createProjectView(headers, (cwd) => {
   sessionSearch.value = "";
@@ -522,7 +540,25 @@ index.addEventListener("toggle", () => {
   if (index.open && !search.value.trim()) questions.scrollTop = questions.scrollHeight;
 });
 function findJumpRow(id) {
-  return rows.find(({ message }) => message.role === "user" && message.id === id);
+  return rows.find(({ message }) => message.id === id);
+}
+
+function clearMessageJump() {
+  clearTimeout(pendingMessageJump?.timer);
+  pendingMessageJump = undefined;
+}
+
+function locateSearchMessage() {
+  if (!pendingMessageJump || pendingMessageJump.sessionId !== sessionId) return false;
+  const row = findJumpRow(pendingMessageJump.messageId);
+  clearMessageJump();
+  if (!row) {
+    error.textContent = "找不到该消息，可能已切换分支。请重新搜索。";
+    return false;
+  }
+  recordJump(row.message.id);
+  selectJumpRow(row);
+  return true;
 }
 
 function activeJumpSession() {
@@ -729,6 +765,7 @@ function updateControls() {
   }
   attachments.enable(connected && sessionId !== undefined && workspace.selected === sessionId);
   addProject.disabled = !connected;
+  updateSessionSearch(connected && groups.length > 0);
   shareButton.disabled = !canSend || !canSubmit() || !leaf || rows.length === 0;
   editPromptButton.disabled = !canEditPrompt();
   editPromptButton.title = editPromptButton.disabled ? "当前暂不可编辑" : "编辑最后一条提问";
@@ -942,8 +979,10 @@ async function refreshState() {
         activityElapsed.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
       }
       empty.hidden = rows.length > 0 || !!liveRow || !!compactionRow || state.busy || !!progress;
-      if (sessionChanged) latest();
-      else if (historyChanged || liveChanged || compactionChanged) followLatest();
+      if (!locateSearchMessage()) {
+        if (sessionChanged) latest();
+        else if (historyChanged || liveChanged || compactionChanged) followLatest();
+      }
     }
   } catch {
     connectionStatus = "与工作台的连接已断开，正在重试";
@@ -954,7 +993,7 @@ async function refreshState() {
   canSteer = !!controls?.canSteer;
   stopping = !!controls?.stopping;
   workspace.tick();
-  updateQuestion(connected && !editPromptDialog.open ? question : undefined, sessionId);
+  updateQuestion(connected && !editPromptDialog.open && !messageSearchDialog.open ? question : undefined, sessionId);
   updateQuota(connected ? sessionId : undefined);
   if (status.textContent !== (connectionStatus ?? "")) status.textContent = connectionStatus ?? "";
   status.hidden = connected;
