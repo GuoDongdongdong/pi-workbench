@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { projectHeader } from "./project-directory.mjs";
+import { parseSessionRef, sessionRef } from "./session-ref.js";
 import { parseImagePrompt } from "./prompt-images.ts";
 import type { CodexQuota } from "./codex-quota.ts";
 import type { DeletePreview, DeleteResult } from "./delete-session.ts";
@@ -61,8 +62,8 @@ export type WorkspaceHostRoutes = {
 };
 
 export async function startServer(token: string, host: WorkspaceHostRoutes, port = defaultPort) {
-	const address = `localhost:${port}`;
-	const origin = `http://${address}`;
+	let address = `localhost:${port}`;
+	let origin = `http://${address}`;
 	const assets = new Map(
 		await Promise.all(
 			[
@@ -90,6 +91,7 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 				["/question-view.js", "question-view.js", "text/javascript"],
 				["/workspace-view.js", "workspace-view.js", "text/javascript"],
 				["/project-view.js", "project-view.js", "text/javascript"],
+				["/session-ref.js", "session-ref.js", "text/javascript"],
 				["/restart-view.js", "restart-view.js", "text/javascript"],
 				["/share-view.js", "share-view.js", "text/javascript"],
 				["/delete-view.js", "delete-view.js", "text/javascript"],
@@ -120,6 +122,11 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 	await new Promise<void>((resolve, reject) => {
 		server.once("error", reject);
 		server.listen(port, "127.0.0.1", () => {
+			const bound = server.address();
+			if (port === 0 && bound && typeof bound === "object") {
+				address = `localhost:${bound.port}`;
+				origin = `http://${address}`;
+			}
 			server.off("error", reject);
 			resolve();
 		});
@@ -183,24 +190,28 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 		}
 		const write = req.method === "POST" || req.method === "DELETE";
 		if (write && req.headers.origin !== origin) return res.writeHead(403).end();
+		const clientId = url.searchParams.get("session");
+		const ref = parseSessionRef(clientId);
+		if (clientId?.startsWith("@") && !ref) return res.writeHead(400).end();
+		const id = ref?.id ?? clientId;
 		let workspace: WorkspaceRoutes;
 		try {
 			const directory = req.headers[projectHeader];
-			if (Array.isArray(directory)) return res.writeHead(400).end();
-			workspace = await host.project(directory === undefined ? undefined : decodeURIComponent(directory));
+			if (Array.isArray(directory) || (ref && directory !== undefined)) return res.writeHead(400).end();
+			workspace = await host.project(ref?.cwd ?? (directory === undefined ? undefined : decodeURIComponent(directory)));
 		} catch (error) {
 			return json(res, { error: error instanceof URIError ? "工作目录路径格式无效。" : error instanceof Error ? error.message : "无法读取工作目录。" }, 422);
 		}
-		if (!write) return sessionRoute(req, res, url, workspace);
+		const clientSessionId = (raw: string) => ref ? sessionRef(ref.cwd, raw) : raw;
+		if (!write) return sessionRoute(req, res, url, workspace, id, clientSessionId);
 		if (restarting) return res.writeHead(409).end();
-		const id = url.searchParams.get("session");
 		const writeKey = id ? JSON.stringify([workspace.cwd, id]) : undefined;
 		const writes = writeKey ? sessionWrites.get(writeKey) ?? 0 : 0;
 		if (id && (workspace.isRewriting(id) || ((url.pathname === "/edit-prompt" || url.pathname === "/prompt-version") && writes))) return res.writeHead(409).end();
 		if (writeKey) sessionWrites.set(writeKey, writes + 1);
 		pendingWrites++;
 		try {
-			await sessionRoute(req, res, url, workspace, writeKey);
+			await sessionRoute(req, res, url, workspace, id, clientSessionId, writeKey);
 		} finally {
 			pendingWrites--;
 			if (writeKey) {
@@ -211,15 +222,14 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 		}
 	}
 
-	async function sessionRoute(req: IncomingMessage, res: ServerResponse, url: URL, workspace: WorkspaceRoutes, writeKey?: string) {
-		const id = url.searchParams.get("session");
+	async function sessionRoute(req: IncomingMessage, res: ServerResponse, url: URL, workspace: WorkspaceRoutes, id: string | null, clientSessionId: (raw: string) => string, writeKey?: string) {
 		if (url.pathname === "/workspace") {
 			if (req.method === "GET") return json(res, { sessions: await workspace.list() });
 			if (req.method !== "POST" && req.method !== "DELETE") return res.writeHead(403).end();
 			if (req.method === "DELETE") return res.writeHead(id ? await workspace.stop(id) : 400).end();
 			try {
 				const opened = await workspace.open(id ?? undefined);
-				return opened ? json(res, opened) : json(res, { error: "当前项目没有这个历史会话。" }, 404);
+				return opened ? json(res, { id: clientSessionId(opened.id) }) : json(res, { error: "当前项目没有这个历史会话。" }, 404);
 			} catch (error) {
 				return json(res, { error: error instanceof Error ? error.message : "无法打开会话。" }, 422);
 			}
@@ -269,7 +279,7 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 			}
 			if (url.pathname === "/state") {
 				const state = await current.snapshot(url.searchParams.get("leaf"));
-				return isCurrent() ? json(res, state) : res.writeHead(409).end();
+				return isCurrent() ? json(res, { ...state, sessionId: clientSessionId(current.sessionId) }) : res.writeHead(409).end();
 			}
 			if (url.pathname === "/codex-quota") {
 				const quota = await current.codexQuota();
@@ -343,7 +353,7 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 			const leaf = url.searchParams.get("leaf");
 			if (leaf === null || !/^[a-zA-Z0-9_-]{1,128}$/.test(leaf) || !/^[a-zA-Z0-9_-]{1,128}$/.test(body)) return res.writeHead(400).end();
 			const result = await current.fork(leaf, body);
-			return json(res, result, result.kind === "forked" ? 200 : result.kind === "conflict" ? 409 : 422);
+			return result.kind === "forked" ? json(res, { ...result, id: clientSessionId(result.id) }) : json(res, result, result.kind === "conflict" ? 409 : 422);
 		}
 		if (url.pathname === "/tree") {
 			const navigation = parseTreeNavigation(body);

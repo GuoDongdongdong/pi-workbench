@@ -18,6 +18,7 @@ import { createPromptHistory } from "./prompt-history.js";
 import { createQuestionView } from "./question-view.js";
 import { createQuotaView } from "./quota-view.js";
 import { createRestartView } from "./restart-view.js";
+import { parseSessionRef } from "./session-ref.js";
 import { createShareView } from "./share-view.js";
 import { createWorkspaceView } from "./workspace-view.js";
 
@@ -48,7 +49,8 @@ const composerModel = document.querySelector("#composer-model");
 const modelName = document.querySelector("#model-id");
 const modelThinking = document.querySelector("#model-thinking");
 const tools = document.querySelector("#toggle-tools");
-const newSession = document.querySelector("#new-session");
+const addProject = document.querySelector("#add-project");
+const observability = document.querySelector("#open-observability");
 const sessionRail = document.querySelector("#session-rail");
 const sessionContent = document.querySelector("#session-content");
 const sessionCount = document.querySelector("#session-count");
@@ -74,7 +76,7 @@ let token = rememberToken ? linkToken : await readLocalAccessToken();
 if (!token) {
   try { token = localStorage.getItem(storageKey) ?? ""; } catch { /* Browser storage may be disabled. */ }
 }
-const headers = projectHeaders({ Authorization: `Bearer ${token}` }, requestedDirectory);
+const headers = { Authorization: `Bearer ${token}` };
 const updateQuestion = createQuestionView(headers);
 const confirmRestart = createRestartView(headers);
 const confirmShare = createShareView(headers);
@@ -96,7 +98,7 @@ const promptHistory = createPromptHistory(promptInput, () => rows
   .map(({ message }) => message.blocks.filter(({ type }) => type === "text").map(({ text }) => text).join("\n"))
   .filter((text) => text.trim()));
 const drafts = new Map();
-const showProject = createProjectView(headers, () => !!promptHistory.draft() || [...drafts.values()].some(Boolean) || attachments.hasDrafts());
+const collapsedProjects = new Set();
 const sessionFavorites = new Map();
 const jumpHistory = { entries: [null], cursor: 0 }; // null is the moving end of the conversation.
 let favorites = new Set();
@@ -127,13 +129,18 @@ let switchingHere = false;
 let openingWorkspace = false;
 let lastNotice;
 let connected = false;
-let sessions = [];
-let historyLoaded = false;
+let groups = [];
 let sessionListSignature;
 let loadingDeletePreview;
 const seenCompletions = new Map();
 const playCompletion = createCompletionSound();
 const workspace = createWorkspaceView(headers, () => {
+  const { activeDirectory } = workspace;
+  // cwd is just the initial focus on reload; it does not filter the sidebar.
+  const url = new URL(location.href);
+  url.searchParams.set("cwd", activeDirectory);
+  history.replaceState(history.state, "", url);
+  observability.href = `/observability?${new URLSearchParams({ cwd: activeDirectory })}`;
   forkView.close();
   treeView.close();
   modelPicker.close();
@@ -147,20 +154,15 @@ const workspace = createWorkspaceView(headers, () => {
   requestPoll();
   updateControls();
 }, (message) => { error.textContent = message; }, (items) => {
-  if (!connected) return;
-  if (items) {
-    for (const item of items) playCompletion(item);
-    sessions = items;
-    if (!historyLoaded || sessionFeedback.dataset.listError) {
-      sessionFeedback.textContent = "";
-      delete sessionFeedback.dataset.listError;
-    }
-    historyLoaded = true;
-    renderSessions();
-  } else if (!historyLoaded) {
-    sessionFeedback.dataset.listError = "true";
-    sessionFeedback.textContent = "暂时无法读取历史会话。";
-  }
+  groups = items;
+  if (connected) for (const group of items) for (const item of group.sessions) playCompletion(item);
+  renderSessions();
+});
+createProjectView(headers, (cwd) => {
+  sessionSearch.value = "";
+  workspace.addDirectory(cwd);
+  expandProject(cwd);
+  sessionFeedback.textContent = "";
 });
 const treeView = createTreeView(headers, endpoint,
   (id) => sessionId === id && workspace.selected === id, (draft) => {
@@ -360,7 +362,11 @@ function renderExchange(pairs, { questions, answers }) {
 function loadFavorites(id) {
   if (sessionFavorites.has(id)) return sessionFavorites.get(id);
   let saved;
-  try { saved = JSON.parse(localStorage.getItem(favoriteKey + id) ?? "[]"); } catch { /* Storage is optional. */ }
+  try {
+    const previousId = parseSessionRef(id)?.id;
+    const previous = previousId ? localStorage.getItem(favoriteKey + previousId) : null;
+    saved = JSON.parse(localStorage.getItem(favoriteKey + id) ?? previous ?? "[]");
+  } catch { /* Storage is optional. */ }
   const entries = new Set(Array.isArray(saved) ? saved.filter((value) => typeof value === "string") : []);
   if (id !== undefined) sessionFavorites.set(id, entries);
   return entries;
@@ -382,9 +388,7 @@ function favoriteButton(id) {
     if (sessionId === undefined) return;
     if (!favorites.delete(id)) favorites.add(id);
     try {
-      const key = favoriteKey + sessionId;
-      if (favorites.size) localStorage.setItem(key, JSON.stringify([...favorites]));
-      else localStorage.removeItem(key);
+      localStorage.setItem(favoriteKey + sessionId, JSON.stringify([...favorites]));
     } catch { /* Keep the in-memory favorites if browser storage is blocked. */ }
     render();
     updateIndex();
@@ -705,7 +709,7 @@ function updateControls() {
     if (button.textContent !== stopLabel) button.textContent = stopLabel;
   }
   attachments.enable(connected && sessionId !== undefined && workspace.selected === sessionId);
-  newSession.disabled = !connected || openingWorkspace;
+  addProject.disabled = !connected;
   shareButton.disabled = !canSend || !canSubmit() || !leaf || rows.length === 0;
   editPromptButton.disabled = !canEditPrompt();
   editPromptButton.title = editPromptButton.disabled ? "当前暂不可编辑" : "编辑最后一条提问";
@@ -845,18 +849,24 @@ async function refreshState() {
   const requested = workspace.selected;
   try {
     const query = requested === undefined ? "" : `?${new URLSearchParams({ session: requested, ...(requested === sessionId && leaf !== undefined ? { leaf } : {}) })}`;
-    const response = await fetch(`/state${query}`, { headers, signal: AbortSignal.timeout(8000) });
+    const initialDirectory = workspace.activeDirectory ? null : requestedDirectory;
+    const getState = (scopedHeaders) => fetch(`/state${query}`, { headers: scopedHeaders, signal: AbortSignal.timeout(8000) });
+    let response = await getState(projectHeaders(headers, initialDirectory));
+    if (initialDirectory !== null && response.status === 422) {
+      const { error: message } = await response.json();
+      sessionFeedback.textContent = `${message} 已打开默认目录。`;
+      response = await getState(headers);
+    }
     if (requested !== workspace.selected) return 0;
     if (requested && response.status === 404) {
       return await workspace.restore(requested);
     }
-    if (response.status === 422) {
+    if (requested && response.status === 422) {
       const { error: message } = await response.json();
-      connectionStatus = `${message} 请从顶部切换工作目录。`;
-      retry = false;
-      connected = false;
-      canSend = false;
-    } else if (response.status === 403 || response.status === 503 || response.status === 409) {
+      workspace.unavailable(requested, message);
+      return 0;
+    }
+    if (response.status === 403 || response.status === 503 || response.status === 409) {
       retry = response.status !== 403;
       connectionStatus = retry ? "正在切换会话" : "无法连接本机工作台，请重新打开工作台地址";
       connected = false;
@@ -873,10 +883,10 @@ async function refreshState() {
           // Keep the fragment if this browser cannot remember the pairing.
         }
       }
-      if (state.workspace && state.cwd) {
-        showProject(state.cwd, state.defaultDirectory);
-        Object.assign(headers, projectHeaders({}, state.cwd));
-        workspace.restoreSelection(state.cwd, state.cwd === state.defaultDirectory);
+      if (state.workspace && state.cwd && !workspace.activeDirectory) {
+        connected = true;
+        workspace.initialize(state.cwd, state.defaultDirectory);
+        workspace.tick();
       }
       if (workspace.selected !== state.sessionId) return 0;
       followUpdates(state.sessionId);
@@ -1086,13 +1096,11 @@ async function submitPrompt() {
   }
 }
 
-newSession.addEventListener("click", () => { void openWorkspace(); });
-
-async function openWorkspace(id) {
+async function openWorkspace(id, cwd) {
   if (openingWorkspace) return false;
   openingWorkspace = true;
   updateControls();
-  try { return await workspace.open(id); }
+  try { return await workspace.open(id, cwd); }
   finally { openingWorkspace = false; updateControls(); }
 }
 
@@ -1171,94 +1179,161 @@ function renderSessions() {
   const filter = sessionSearch.value.trim().toLocaleLowerCase();
   const list = document.createDocumentFragment();
   const currentId = workspace.selected;
-  const visible = sessions.filter(({ name }) => name.toLocaleLowerCase().includes(filter)).map((item) => ({
-    ...item, badge: item.state === "waiting" || item.state === "running" ? item.state
-      : item.completionId && item.completionId !== seenCompletions.get(item.id) ? "finished" : undefined,
+  const active = workspace.activeDirectory;
+  const visible = groups.map(({ cwd, sessions, loaded, error }) => ({
+    cwd, loaded, error, total: sessions.length,
+    sessions: sessions.filter(({ name }) => name.toLocaleLowerCase().includes(filter)).map((item) => ({
+      ...item, badge: item.state === "waiting" || item.state === "running" ? item.state
+        : item.completionId && item.completionId !== seenCompletions.get(item.id) ? "finished" : undefined,
+    })),
   }));
   const currentDeletable = canDelete();
-  const listDeletable = connected && !switchingHere;
-  const signature = JSON.stringify([visible, sessions.length, currentId, switchingHere, currentDeletable,
-    listDeletable, !!filter, historyLoaded]);
+  const blocked = switchingHere || openingWorkspace || !connected;
+  const signature = JSON.stringify([visible, active, currentId, blocked, currentDeletable, !!filter]);
   if (sessionListSignature === signature) return;
   sessionListSignature = signature;
-  sessionCount.textContent = String(sessions.length);
+  sessionCount.textContent = String(visible.reduce((total, group) => total + group.total, 0));
   const focused = sessionList.contains(document.activeElement) ? document.activeElement : undefined;
   let restoreFocus;
-  for (const session of visible) {
-    const row = document.createElement("div");
-    row.className = "session-row";
-    const button = document.createElement("button");
-    button.className = "session-option";
-    button.type = "button";
-    button.dataset.session = session.id;
-    button.disabled = switchingHere;
-    if (session.id === currentId) button.setAttribute("aria-current", "true");
-    const summary = document.createElement("span");
-    summary.className = "session-summary";
-    const name = document.createElement("span");
-    name.className = "session-name";
-    name.textContent = name.title = session.name;
-    if (session.badge === "running") {
-      const title = document.createElement("span");
-      title.className = "session-title";
-      const indicator = document.createElement("span");
-      indicator.className = "session-working";
-      const description = document.createElement("span");
-      description.className = "sr-only";
-      description.textContent = "工作中";
-      title.append(name, indicator, description);
-      summary.append(title);
-    } else summary.append(name);
-    if (session.modified) {
-      const detail = document.createElement("small");
-      detail.className = "session-meta";
-      detail.append(date.format(new Date(session.modified)));
-      if (session.messageCount !== undefined) detail.append(` · ${session.messageCount} 条消息`);
-      summary.append(detail);
+  for (const { cwd, sessions, total, loaded, error } of visible) {
+    if (filter && loaded && !error && !sessions.length) continue;
+    const group = document.createElement("details");
+    group.className = "project-group";
+    group.dataset.project = cwd;
+    group.toggleAttribute("data-active", cwd === active);
+    group.open = !!filter || !collapsedProjects.has(cwd);
+    const summary = document.createElement("summary");
+    summary.className = "disclosure";
+    summary.title = cwd;
+    summary.dataset.projectSummary = cwd;
+    const labels = document.createElement("span");
+    labels.className = "project-labels";
+    const name = document.createElement("strong");
+    name.className = "project-name";
+    name.textContent = cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd;
+    const path = document.createElement("small");
+    path.className = "project-path";
+    path.textContent = cwd;
+    const count = document.createElement("small");
+    count.textContent = String(filter ? sessions.length : total);
+    labels.append(name, path);
+    summary.append(labels, count);
+    const create = document.querySelector("#new-session-button").content.firstElementChild.cloneNode(true);
+    create.dataset.newSession = cwd;
+    create.disabled = blocked;
+    create.title = `在此目录新建会话：${cwd}`;
+    create.setAttribute("aria-label", create.title);
+    if (focused?.dataset.projectSummary === cwd) restoreFocus = summary;
+    if (focused?.dataset.newSession === cwd) restoreFocus = create.disabled ? summary : create;
+
+    const projectSessions = document.createElement("div");
+    projectSessions.className = "project-sessions";
+    if (error || !sessions.length) {
+      const hint = document.createElement("small");
+      hint.className = "project-hint";
+      hint.textContent = error || (loaded ? "暂无会话，点击＋新建。" : "正在读取会话…");
+      projectSessions.append(hint);
     }
-    button.append(summary);
-    if (session.badge && session.badge !== "running") {
-      const badge = document.createElement("span");
-      badge.className = "session-badge";
-      badge.dataset.state = session.badge;
-      badge.textContent = session.badge === "waiting" ? "待回答" : "已结束";
-      button.append(badge);
+    for (const session of sessions) {
+      const { row, focus } = sessionRow(session, currentId, blocked, currentDeletable, focused);
+      if (focus) restoreFocus = focus;
+      projectSessions.append(row);
     }
-    const rename = document.querySelector("#session-rename-button").content.firstElementChild.cloneNode(true);
-    rename.dataset.renameSession = session.id;
-    rename.setAttribute("aria-label", `修改会话标题：${session.name}`);
-    rename.disabled = !listDeletable || session.badge === "waiting";
-    if (session.badge === "waiting") rename.title = "回答后可修改会话标题";
-    const remove = document.querySelector("#session-delete-button").content.firstElementChild.cloneNode(true);
-    remove.dataset.deleteSession = session.id;
-    remove.setAttribute("aria-label", `删除会话：${session.name}`);
-    const busy = session.badge === "running" || session.badge === "waiting";
-    const selected = session.id === currentId;
-    remove.disabled = busy || (selected ? !currentDeletable : !listDeletable);
-    remove.title = busy ? "会话空闲后可删除" : "删除会话";
-    if (focused?.dataset.session === session.id) restoreFocus = button;
-    if (focused?.dataset.renameSession === session.id) restoreFocus = rename.disabled ? button : rename;
-    if (focused?.dataset.deleteSession === session.id) restoreFocus = remove.disabled ? button : remove;
-    row.append(button, rename, remove);
-    list.append(row);
+    // Keep the add button outside <details> so it remains visible when the group is collapsed.
+    const body = document.createElement("div");
+    body.className = "project-entry";
+    group.append(summary, projectSessions);
+    body.append(group, create);
+    list.append(body);
   }
-  if (!list.childElementCount && historyLoaded) {
+  if (!list.childElementCount && filter) {
     const hint = document.createElement("small");
-    hint.textContent = filter ? "没有匹配的会话" : "暂无会话，直接提问或点击＋新建。";
+    hint.textContent = "没有匹配的会话";
     list.append(hint);
   }
   sessionList.replaceChildren(list);
   if (focused && !switchingHere) (restoreFocus ?? sessionSearch).focus({ preventScroll: true });
 }
 
+function sessionRow(session, currentId, blocked, currentDeletable, focused) {
+  let focus;
+  const row = document.createElement("div");
+  row.className = "session-row";
+  const button = document.createElement("button");
+  button.className = "session-option";
+  button.type = "button";
+  button.dataset.session = session.id;
+  button.disabled = blocked;
+  if (session.id === currentId) button.setAttribute("aria-current", "true");
+  const summary = document.createElement("span");
+  summary.className = "session-summary";
+  const name = document.createElement("span");
+  name.className = "session-name";
+  name.textContent = name.title = session.name;
+  if (session.badge === "running") {
+    const title = document.createElement("span");
+    title.className = "session-title";
+    const indicator = document.createElement("span");
+    indicator.className = "session-working";
+    const description = document.createElement("span");
+    description.className = "sr-only";
+    description.textContent = "工作中";
+    title.append(name, indicator, description);
+    summary.append(title);
+  } else summary.append(name);
+  if (session.modified) {
+    const detail = document.createElement("small");
+    detail.className = "session-meta";
+    detail.append(date.format(new Date(session.modified)));
+    if (session.messageCount !== undefined) detail.append(` · ${session.messageCount} 条消息`);
+    summary.append(detail);
+  }
+  button.append(summary);
+  if (session.badge && session.badge !== "running") {
+    const badge = document.createElement("span");
+    badge.className = "session-badge";
+    badge.dataset.state = session.badge;
+    badge.textContent = session.badge === "waiting" ? "待回答" : "已结束";
+    button.append(badge);
+  }
+  const rename = document.querySelector("#session-rename-button").content.firstElementChild.cloneNode(true);
+  rename.dataset.renameSession = session.id;
+  rename.setAttribute("aria-label", `修改会话标题：${session.name}`);
+  rename.disabled = blocked || session.badge === "waiting";
+  if (session.badge === "waiting") rename.title = "回答后可修改会话标题";
+  const remove = document.querySelector("#session-delete-button").content.firstElementChild.cloneNode(true);
+  remove.dataset.deleteSession = session.id;
+  remove.setAttribute("aria-label", `删除会话：${session.name}`);
+  const busy = session.badge === "running" || session.badge === "waiting";
+  const selected = session.id === currentId;
+  remove.disabled = blocked || busy || (selected && !currentDeletable);
+  remove.title = busy ? "会话空闲后可删除" : "删除会话";
+  if (focused?.dataset.session === session.id) focus = button;
+  if (focused?.dataset.renameSession === session.id) focus = rename.disabled ? button : rename;
+  if (focused?.dataset.deleteSession === session.id) focus = remove.disabled ? button : remove;
+  row.append(button, rename, remove);
+  return { row, focus };
+}
+
+function expandProject(cwd) {
+  collapsedProjects.delete(cwd);
+  const group = [...sessionList.querySelectorAll(".project-group")].find((item) => item.dataset.project === cwd);
+  if (group) group.open = true;
+}
+
 closeSessions.addEventListener("click", () => picker.close());
 picker.addEventListener("close", () => sessionRail.append(sessionContent));
 picker.addEventListener("cancel", (event) => { if (switchingHere) event.preventDefault(); });
 sessionSearch.addEventListener("input", renderSessions);
+sessionList.addEventListener("toggle", ({ target }) => {
+  if (!target.matches(".project-group") || sessionSearch.value.trim()) return;
+  if (target.open) collapsedProjects.delete(target.dataset.project);
+  else collapsedProjects.add(target.dataset.project);
+}, true);
 sessionList.addEventListener("click", async (event) => {
   const rename = event.target.closest("button[data-rename-session]");
   if (rename) {
-    const session = sessions.find(({ id }) => id === rename.dataset.renameSession);
+    const session = groups.flatMap(({ sessions }) => sessions).find(({ id }) => id === rename.dataset.renameSession);
     if (!rename.disabled && session) renameSession(session);
     return;
   }
@@ -1267,17 +1342,19 @@ sessionList.addEventListener("click", async (event) => {
     if (!remove.disabled) await openRowDelete(remove.dataset.deleteSession);
     return;
   }
-  const option = event.target.closest("button[data-session]");
-  if (!option || option.disabled || switchingHere) return;
+  const option = event.target.closest("button[data-session], button[data-new-session]");
+  if (!option || option.disabled || switchingHere || openingWorkspace) return;
   const requested = option.dataset.session;
-  if (requested === workspace.selected) return;
+  const cwd = option.dataset.newSession;
+  if (requested && requested === workspace.selected) return;
   switchingHere = true;
   closeSessions.disabled = true;
   updateControls();
   renderSessions();
   sessionFeedback.textContent = "";
   try {
-    if (await openWorkspace(requested)) {
+    if (await openWorkspace(requested, cwd)) {
+      if (cwd) expandProject(cwd);
       sessionFeedback.textContent = "";
       if (picker.open) picker.close();
       if (mobile.matches) sessionRail.open = false;

@@ -11,12 +11,7 @@
 <body>
   <header class="topbar">
     <div class="top-row">
-      <div class="project-heading">
-        <img class="workbench-icon" src="/pi-workbench.svg" width="32" height="32" alt="Pi 工作台">
-        <button id="switch-project" class="quiet disclosure" type="button" aria-haspopup="dialog" aria-label="切换工作目录">
-          <span class="project-label">工作目录</span><span id="project-path">未选择</span>
-        </button>
-      </div>
+      <img class="workbench-icon" src="/pi-workbench.svg" width="32" height="32" alt="Pi 工作台">
       <div class="top-actions" role="group" aria-label="会话操作">
         <a id="open-observability" class="quiet disclosure-link" href="/observability">可观测性</a>
         <button id="share-session" class="quiet" type="button" disabled>分享</button>
@@ -37,14 +32,17 @@
         <summary class="disclosure">会话 <span id="session-count">0</span></summary>
         <div id="session-content">
           <label for="session-search" class="sr-only">搜索会话</label>
-          <input id="session-search" type="search" placeholder="搜索会话">
+          <input id="session-search" type="search" placeholder="搜索所有目录的会话">
+          <button id="add-project" class="quiet" type="button" aria-haspopup="dialog" disabled>＋ 添加工作目录</button>
           <p id="session-feedback" role="status"></p>
           <nav id="sessions" aria-label="会话列表"></nav>
         </div>
       </details>
-      <button id="new-session" class="quiet" type="button" aria-label="新建会话" title="新建会话" disabled>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
-      </button>
+      <template id="new-session-button">
+        <button class="quiet project-new-session" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
+        </button>
+      </template>
     </aside>
     <main class="conversation">
       <section id="empty" aria-labelledby="empty-title">
@@ -137,7 +135,6 @@
       </nav>
       <div class="question-actions">
         <button id="question-switch" class="quiet" type="button">切换会话</button>
-        <button id="question-switch-project" class="quiet" type="button">切换工作目录</button>
         <button id="stop-question-run" class="quiet" type="button" hidden>终止任务</button>
         <button id="cancel-question" class="quiet" type="button">取消提问</button>
         <button id="submit-question" class="primary" type="submit">提交答案</button>
@@ -145,17 +142,15 @@
     </form>
   </dialog>
   <dialog id="project-dialog" aria-labelledby="project-title">
-    <div class="picker-header"><h2 id="project-title">切换工作目录</h2></div>
-    <p>当前目录：<code id="current-project-path"></code></p>
+    <div class="picker-header"><h2 id="project-title">添加工作目录</h2></div>
     <form>
       <label for="project-directory">本机文件夹的绝对路径</label>
-      <input id="project-directory" type="text" list="recent-projects" autocomplete="off" spellcheck="false" required autofocus>
-      <datalist id="recent-projects"></datalist>
-      <p>只切换此标签页，其他目录的会话会继续运行。</p>
+      <input id="project-directory" type="text" autocomplete="off" spellcheck="false" required autofocus>
+      <p>添加后，该目录的会话会在左侧单独显示。</p>
       <p id="project-feedback" role="status"></p>
       <div class="question-actions">
         <button id="cancel-project" class="quiet" type="button">取消</button>
-        <button id="confirm-project" class="primary" type="submit">切换</button>
+        <button id="confirm-project" class="primary" type="submit">添加</button>
       </div>
     </form>
   </dialog>

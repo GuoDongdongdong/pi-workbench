@@ -61,20 +61,8 @@ input[type="search"], #project-directory, .question-custom textarea, #tree-summa
 .topbar { position: sticky; inset-block-start: 0; z-index: 4; background: var(--chrome); border-block-end: 1px solid var(--line); }
 .top-row { display: flex; align-items: center; justify-content: space-between; gap: .45rem; padding: .35rem var(--gutter); }
 .workbench-icon { display: block; flex: none; }
-.project-heading { display: flex; align-items: center; gap: .45rem; min-width: 0; }
-#switch-project { min-width: 0; max-width: 100%; text-align: start; font-size: .875rem; }
-#switch-project::after, .project-label { flex: none; }
-#switch-project::after { margin-block-start: -.18rem; }
-.project-label { color: var(--muted); }
-#project-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
-#current-project-path { overflow-wrap: anywhere; }
 #project-feedback { color: var(--accent); }
 #project-feedback:empty { display: none; }
-@media (width <= 500px) {
-  body:not(.observability) .top-row { flex-wrap: wrap; }
-  .project-heading { flex-basis: 100%; }
-  .top-actions { margin-inline-start: auto; }
-}
 .primary-nav-link { gap: .45rem; }
 .empty-mark { display: block; color: var(--accent); font: 1.5rem/1 var(--mono); }
 #status { margin: 0; padding: .3rem .7rem; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
@@ -131,9 +119,21 @@ input[type="search"], #project-directory, .question-custom textarea, #tree-summa
 #session-rail::details-content { display: flex; flex-direction: column; min-height: 0; }
 #session-content { padding: .2rem .45rem .6rem; }
 #session-rail > summary, #index > summary { width: 100%; min-height: 2.75rem; font-size: .9rem; font-weight: 700; padding-inline: .35rem; color: var(--muted); }
-#session-rail > summary { flex: none; padding: .35rem 3.35rem .35rem .8rem; min-height: 3.45rem; border-radius: .85rem; background: var(--chrome); }
+#session-rail > summary { flex: none; padding: .35rem .8rem; min-height: 3.45rem; border-radius: .85rem; background: var(--chrome); }
 #session-rail[open] > summary { border-block-end: 1px solid var(--line); border-end-start-radius: 0; border-end-end-radius: 0; }
-#new-session { position: absolute; inset-block-start: .35rem; inset-inline-end: .45rem; display: grid; place-items: center; width: 2.75rem; padding: 0; color: var(--accent); }
+#add-project { flex: none; align-self: flex-start; font-size: .875rem; }
+.project-entry { position: relative; min-width: 0; }
+.project-group { min-width: 0; border: 1px solid var(--line); border-radius: .6rem; }
+.project-group[data-active] { border-color: var(--accent); }
+.project-group > summary { display: flex; gap: .4rem; min-height: 3rem; padding: .4rem 2.85rem .4rem .45rem; }
+.project-group > summary::after { flex: none; }
+.project-labels { display: grid; flex: 1; min-width: 0; line-height: 1.4; }
+.project-name, .project-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-name { font-size: .875rem; }
+.project-path { color: var(--muted); font: .7rem/1.4 var(--mono); }
+.project-new-session { position: absolute; inset-block-start: .1rem; inset-inline-end: .15rem; display: grid; place-items: center; width: 2.5rem; padding: 0; color: var(--accent); }
+.project-sessions { display: grid; gap: .2rem; padding: .15rem .15rem .3rem; }
+.project-hint { padding: .3rem .4rem; color: var(--muted); overflow-wrap: anywhere; }
 #index > summary::after { margin-inline-start: .35rem; }
 #session-count, #count { margin-inline-start: auto; padding-inline: .25rem; color: var(--muted); font: .75rem/1.6 var(--mono); }
 .rail-search { position: relative; margin: .25rem 0 .85rem; color: var(--muted); }

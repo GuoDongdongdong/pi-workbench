@@ -6,6 +6,8 @@ import { test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { validateDirectory } from "../extensions/web-chat/project-directory.mjs";
 import { createWorkspace } from "../extensions/web-chat/workspace-host.ts";
+import { startServer } from "../extensions/web-chat/server.ts";
+import { sessionRef } from "../extensions/web-chat/session-ref.js";
 
 test("workspace routes keep projects separate even when Pi's storage paths collide", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "pi-workbench-"));
@@ -51,4 +53,44 @@ test("workspace routes keep projects separate even when Pi's storage paths colli
   assert.equal(preview.status, 200);
   assert.equal((await projectB.deleteSession("only-a", preview.leaf)).status, 404);
   assert.equal((await projectA.previewDelete("only-a")).status, 200);
+});
+
+test("HTTP actions stay in their referenced directory when session IDs match", async (t) => {
+  const directories = [join(tmpdir(), "项目 A"), join(tmpdir(), "项目 B")];
+  const writes = [];
+  const projects = new Map(directories.map((cwd) => {
+    const chat = {
+      sessionId: "same-id",
+      snapshot: () => ({ sessionId: "same-id", name: cwd }),
+      fork: () => ({ kind: "forked", id: "new-id", draft: "fixture" }),
+      submit: (prompt) => { writes.push([cwd, prompt]); return true; },
+    };
+    return [cwd, { cwd, get: (id) => id === chat.sessionId ? chat : undefined, isRewriting: () => false }];
+  }));
+  const token = "0".repeat(64);
+  const server = await startServer(token, {
+    defaultDirectory: directories[0],
+    project: async (cwd = directories[0]) => projects.get(cwd),
+    busy: () => false,
+    restart: () => undefined,
+  }, 0);
+  t.after(() => server.close());
+  const { origin } = new URL(server.url);
+  const headers = { Authorization: `Bearer ${token}`, Origin: origin };
+  const refs = directories.map((cwd) => sessionRef(cwd, "same-id"));
+  const endpoint = (path, session, other) => `${origin}/${path}?${new URLSearchParams({ session, ...other })}`;
+
+  const snapshots = await Promise.all(refs.map(async (id) => {
+    const res = await fetch(endpoint("state", id), { headers });
+    assert.equal(res.status, 200);
+    return res.json();
+  }));
+  assert.deepEqual(snapshots, refs.map((sessionId, i) => ({ sessionId, name: directories[i] })));
+  const sent = await Promise.all(refs.map((id, i) => fetch(endpoint("prompt", id), { method: "POST", headers, body: `prompt-${i}` })));
+  assert.deepEqual(sent.map(({ status }) => status), [202, 202]);
+  assert.deepEqual(writes.sort(([a], [b]) => a.localeCompare(b)), directories.map((cwd, i) => [cwd, `prompt-${i}`]));
+  const fork = await fetch(endpoint("fork", refs[1], { leaf: "leaf" }), { method: "POST", headers, body: "target" });
+  assert.equal(fork.status, 200);
+  assert.equal((await fork.json()).id, sessionRef(directories[1], "new-id"));
+  assert.equal((await fetch(endpoint("state", refs[0]), { headers: { ...headers, "x-pi-workbench-directory": encodeURIComponent(directories[1]) } })).status, 400);
 });

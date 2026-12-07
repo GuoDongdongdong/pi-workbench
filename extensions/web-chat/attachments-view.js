@@ -110,7 +110,6 @@ export function createAttachmentsView(composer, onFeedback) {
       if (!enabled) hideOverlay();
     },
     get(id) { return drafts.get(id) ?? []; },
-    hasDrafts: () => drafts.size > 0,
     remove,
     forget(id) { remove(id, drafts.get(id) ?? []); },
   };

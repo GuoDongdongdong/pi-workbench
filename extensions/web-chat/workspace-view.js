@@ -1,25 +1,46 @@
-export function createWorkspaceView(headers, onSelect, onFeedback, onSessions) {
-  let storageKey;
-  let loading = false;
-  let nextRefresh = 0;
-  let listVersion = 0;
-  let selected;
-  let sessions = [];
+import { projectHeaders, recentDirectories, recentKey, rememberDirectory } from "./project-view.js";
+import { parseSessionRef, sessionRef } from "./session-ref.js";
 
-  function showSelection(id) {
-    if (selected === id) return;
+export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
+  const projects = new Map();
+  let activeDirectory;
+  let selected;
+
+  function publish() {
+    onGroups([...projects.values()].map(({ cwd, sessions, loaded, error }) => ({ cwd, sessions, loaded, error })));
+  }
+
+  function add(cwd) {
+    if (!cwd || projects.has(cwd)) return;
+    projects.set(cwd, { cwd, sessions: [], loaded: false, error: "", nextRefresh: 0, version: 0, loading: false });
+  }
+
+  function showSelection(cwd, id) {
+    if (activeDirectory === cwd && selected === id) return;
+    activeDirectory = cwd;
     selected = id;
     onSelect();
   }
 
-  function select(id) {
-    try { sessionStorage.setItem(storageKey, id ?? ""); } catch { /* Optional tab-local restore. */ }
-    showSelection(id);
+  function storageKey(cwd) { return `pi.workspace-session:${cwd}`; }
+
+  function select(cwd, id) {
+    try { sessionStorage.setItem(storageKey(cwd), parseSessionRef(id)?.id ?? ""); } catch { /* Optional tab-local restore. */ }
+    showSelection(cwd, id);
   }
 
-  async function request(method = "GET", id) {
+  function invalidate(project) {
+    if (!project) return;
+    project.version++;
+    project.nextRefresh = 0;
+  }
+
+  async function request(method, id, cwd) {
     const query = id ? `?${new URLSearchParams({ session: id })}` : "";
-    const response = await fetch(`/workspace${query}`, { method, headers, signal: AbortSignal.timeout(method === "GET" ? 8000 : 36_000) });
+    const response = await fetch(`/workspace${query}`, {
+      method, headers: id ? headers : projectHeaders(headers, cwd),
+      signal: AbortSignal.timeout(method === "GET" ? 8000 : 36_000),
+    });
     if (!response.ok) {
       const body = await response.json().catch(() => undefined);
       throw Object.assign(new Error(body?.error || "无法操作会话，请重试。"), { status: response.status });
@@ -27,31 +48,48 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onSessions) {
     return response.json();
   }
 
+  window.addEventListener("storage", (event) => {
+    if (!activeDirectory || event.key !== recentKey) return;
+    for (const cwd of recentDirectories()) add(cwd);
+    publish();
+  });
+
   return {
+    get activeDirectory() { return activeDirectory; },
     get selected() { return selected; },
-    restoreSelection(cwd, isDefault) {
-      if (storageKey) return;
-      storageKey = `pi.workspace-session:${cwd}`;
+    initialize(cwd, defaultDirectory) {
+      if (activeDirectory) return;
+      for (const dir of [defaultDirectory, ...recentDirectories(), cwd]) add(dir);
+      rememberDirectory(cwd);
+      let saved;
       try {
-        const saved = sessionStorage.getItem(storageKey) ?? (isDefault ? sessionStorage.getItem("pi.workspace-session") : null);
-        select(saved || undefined);
+        saved = sessionStorage.getItem(storageKey(cwd)) ?? (cwd === defaultDirectory ? sessionStorage.getItem("pi.workspace-session") : null);
       } catch { /* No remembered selection. */ }
+      showSelection(cwd, saved ? sessionRef(cwd, saved) : undefined);
+      publish();
+    },
+    addDirectory(cwd) {
+      add(cwd);
+      rememberDirectory(cwd);
+      publish();
+      this.tick();
+    },
+    unavailable(id, message) {
+      if (selected !== id) return;
+      showSelection(activeDirectory, undefined);
+      onFeedback(message);
     },
     async restore(id) {
-      // The tab remembers the ID, but a restarted host has no worker for it yet.
+      const { cwd } = parseSessionRef(id);
       try {
         await request("POST", id);
-        listVersion++;
-        nextRefresh = 0;
+        invalidate(projects.get(cwd));
       } catch (error) {
         if (selected !== id) return 0;
-        if (error.status === 404) {
-          select(undefined);
-          return 0;
-        }
+        if (error.status === 404) { select(cwd, undefined); return 0; }
         if (error.status === 422) {
           // Let the user pick another session without forgetting this one on reload.
-          showSelection(undefined);
+          showSelection(cwd, undefined);
           onFeedback(error.message);
           return 0;
         }
@@ -67,44 +105,57 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onSessions) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.message ?? (response.status === 413 ? "会话标题太长。" : "无法保存会话标题，请重试。"));
       }
-      listVersion++;
-      nextRefresh = 0;
-      sessions = sessions.map((session) => session.id === id ? { ...session, name } : session);
-      onSessions(sessions);
+      const project = projects.get(parseSessionRef(id)?.cwd);
+      if (project) {
+        invalidate(project);
+        project.sessions = project.sessions.map((session) => session.id === id ? { ...session, name } : session);
+        publish();
+      }
     },
     forget(id) {
-      listVersion++;
-      nextRefresh = 0;
-      sessions = sessions.filter((session) => session.id !== id);
-      if (selected === id) select(undefined);
-      onSessions(sessions);
+      const project = projects.get(parseSessionRef(id)?.cwd);
+      if (!project) return;
+      invalidate(project);
+      project.sessions = project.sessions.filter((session) => session.id !== id);
+      if (selected === id) select(project.cwd, undefined);
+      publish();
     },
     tick() {
-      if (loading || Date.now() < nextRefresh) return;
-      loading = true;
-      const version = listVersion;
-      void request().then((result) => {
-        if (version !== listVersion) return;
-        sessions = result.sessions;
-        onSessions(sessions);
-      }).catch(() => { onSessions(undefined); }).finally(() => {
-        loading = false;
-        nextRefresh = version === listVersion ? Date.now() + 1500 : 0;
-      });
+      for (const project of projects.values()) {
+        if (project.loading || Date.now() < project.nextRefresh) continue;
+        project.loading = true;
+        const version = project.version;
+        void request("GET", undefined, project.cwd).then(({ sessions }) => {
+          if (version !== project.version) return;
+          project.sessions = sessions.map((item) => ({ ...item, id: sessionRef(project.cwd, item.id) }));
+          project.loaded = true;
+          project.error = "";
+          publish();
+        }).catch((error) => {
+          if (version !== project.version) return;
+          project.error = error.status === 422 ? error.message : "暂时无法读取会话。";
+          publish();
+        }).finally(() => {
+          project.loading = false;
+          project.nextRefresh = version === project.version ? Date.now() + (project.error ? 5000 : 1500) : 0;
+        });
+      }
     },
     selectFork(id) {
-      listVersion++;
-      nextRefresh = 0;
-      select(id);
+      const { cwd } = parseSessionRef(id);
+      invalidate(projects.get(cwd));
+      select(cwd, id);
     },
-    async open(id) {
-      const existing = id && sessions.find((session) => session.id === id && session.state !== "history");
-      if (existing) { select(id); return true; }
+    async open(id, cwd = activeDirectory) {
+      if (id) cwd = parseSessionRef(id)?.cwd;
+      const project = projects.get(cwd);
+      if (!project) return false;
+      const existing = id && project.sessions.find((session) => session.id === id && session.state !== "history");
+      if (existing) { select(cwd, id); return true; }
       try {
-        const { id: opened } = await request("POST", id);
-        listVersion++;
-        nextRefresh = 0;
-        select(opened);
+        const { id: opened } = await request("POST", id, cwd);
+        invalidate(project);
+        select(cwd, id ?? sessionRef(cwd, opened));
         onFeedback("");
         return true;
       } catch (error) {
