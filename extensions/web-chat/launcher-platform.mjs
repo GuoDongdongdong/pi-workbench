@@ -1,26 +1,53 @@
 import { execFile, spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { access, readFile } from "node:fs/promises";
+import { access, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, delimiter, join, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-const packagePath = join("node_modules", "@earendil-works", "pi-coding-agent");
+const packageName = "@earendil-works/pi-coding-agent";
+const nodeScript = /\.[cm]?js$/i;
 
-export async function findPi({ platform = process.platform, path = process.env.PATH ?? "", separator = delimiter } = {}) {
+async function findRunningPi(entry) {
+  if (!entry || !isAbsolute(entry)) return;
+  const script = await realpath(entry).catch(() => undefined);
+  if (!script) return;
+  // A PowerShell function (or another wrapper) can start Pi without putting it on PATH.
+  // Verify that the running script belongs to the Pi CLI, not an arbitrary SDK host.
+  for (let dir = dirname(script); ; dir = dirname(dir)) {
+    const manifest = await readFile(join(dir, "package.json"), "utf8").then(JSON.parse).catch(() => undefined);
+    if (manifest?.name === packageName) {
+      const bin = manifest.bin?.pi;
+      if (typeof bin !== "string" || !nodeScript.test(bin)) return;
+      const cli = await realpath(resolve(dir, bin)).catch(() => undefined);
+      const localEntry = relative(dir, script);
+      const fromSource = localEntry === join("src", "cli.ts");
+      if (!fromSource && script !== cli && localEntry !== join("dist", "cli.js")) return;
+      // The source wrapper needs Node preload hooks. Use its built CLI for the desktop app.
+      const candidate = fromSource ? cli : script;
+      if (!candidate || !nodeScript.test(candidate)) return;
+      return access(candidate, constants.R_OK).then(() => candidate, () => undefined);
+    }
+    if (dirname(dir) === dir) return;
+  }
+}
+
+export async function findPi({ currentEntry, platform = process.platform, path = process.env.PATH ?? "", separator = delimiter } = {}) {
+  const running = await findRunningPi(currentEntry);
+  if (running) return running;
   for (const dir of path.split(separator).filter(Boolean)) {
     const directory = resolve(dir.replace(/^"(.*)"$/, "$1"));
     if (platform === "win32") {
       // npm global installs place the package beside pi.cmd; local installs use node_modules/.bin.
       const packageDir = basename(directory).toLowerCase() === ".bin"
-        ? resolve(directory, "..", "@earendil-works", "pi-coding-agent")
-        : join(directory, packagePath);
+        ? resolve(directory, "..", packageName)
+        : join(directory, "node_modules", packageName);
       try {
         const manifest = JSON.parse(await readFile(join(packageDir, "package.json"), "utf8"));
         const entry = manifest.bin?.pi;
-        if (typeof entry !== "string" || !/\.[cm]?js$/i.test(entry)) continue;
+        if (typeof entry !== "string" || !nodeScript.test(entry)) continue;
         const cli = resolve(packageDir, entry);
         await access(cli, constants.R_OK);
         return cli;
@@ -35,7 +62,7 @@ export async function findPi({ platform = process.platform, path = process.env.P
     const cli = fileURLToPath(new URL("../../../packages/coding-agent/dist/bundle/cli.js", import.meta.url));
     try { await access(cli, constants.R_OK); return cli; } catch { /* The checkout may not have been built. */ }
   }
-  throw new Error("找不到 Pi 的 Node.js CLI。请用 npm 安装 @earendil-works/pi-coding-agent 并将安装目录加入 PATH。");
+  throw new Error("找不到 Pi 的 Node.js CLI。如果从源码启动 Pi，请先在 Pi 源码仓库构建 CLI，再运行 /web-chat；也可以用 npm 安装 @earendil-works/pi-coding-agent 并将 npm 的命令目录加入 PATH。");
 }
 
 export function macLauncherPath() {
@@ -74,7 +101,7 @@ export async function launchInstalledWorkbench({ platform, path }) {
 }
 
 export function piInvocation(cli) {
-  return /\.[cm]?js$/i.test(cli) ? [process.execPath, [cli]] : [cli, []];
+  return nodeScript.test(cli) ? [process.execPath, [cli]] : [cli, []];
 }
 
 export function openPairingLink(link) {

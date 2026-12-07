@@ -16,7 +16,7 @@ try {
   const agent = process.env.PI_CODING_AGENT_DIR?.replace(/^~[\\/]/, `${homedir()}/`);
   const settings = {
     PiNode: platform() === "darwin" ? await macNodePath() : process.execPath,
-    PiCLI: await findPi(),
+    PiCLI: await findPi({ currentEntry: process.argv[2] }),
     PiWorkspaceScript: fileURLToPath(new URL("./workspace.mjs", import.meta.url)),
     PiProjectDirectory: process.cwd(),
     PiPath: process.env.PATH ?? "",
