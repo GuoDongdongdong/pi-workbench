@@ -31,6 +31,7 @@ test("workspace routes keep projects separate even when Pi's storage paths colli
   const sessionManager = SessionManager.create(a);
   const dir = sessionManager.getSessionDir();
   assert.equal(SessionManager.create(b).getSessionDir(), dir);
+  await mkdir(dir, { recursive: true });
   for (const [cwd, id] of [[a, "only-a"], [b, "only-b"]]) {
     const header = { type: "session", version: 3, id, cwd, timestamp: "2026-01-01T00:00:00.000Z" };
     const prompt = { type: "message", id: "prompt", parentId: null, timestamp: header.timestamp,
@@ -64,6 +65,7 @@ test("workspace routes keep projects separate even when Pi's storage paths colli
 test("HTTP actions stay in their referenced directory when session IDs match", async (t) => {
   const directories = [join(tmpdir(), "项目 A"), join(tmpdir(), "项目 B")];
   const writes = [];
+  const openedProjects = [];
   const projects = new Map(directories.map((cwd) => {
     const chat = {
       sessionId: "same-id",
@@ -73,6 +75,7 @@ test("HTTP actions stay in their referenced directory when session IDs match", a
     };
     return [cwd, {
       cwd, get: (id) => id === chat.sessionId ? chat : undefined, isRewriting: () => false,
+      open: async (id) => { openedProjects.push([cwd, id]); return { id: "new-id" }; },
       searchMessages: async (query) => ({ matches: [{ sessionId: "same-id", messageId: "reply", name: cwd, match: query }], truncated: false, incomplete: false }),
     }];
   }));
@@ -95,6 +98,14 @@ test("HTTP actions stay in their referenced directory when session IDs match", a
     return res.json();
   }));
   assert.deepEqual(snapshots, refs.map((sessionId, i) => ({ sessionId, name: directories[i] })));
+  const currentDirectoryHeaders = { ...headers, "x-pi-workbench-directory": encodeURIComponent(directories[1]) };
+  const current = await fetch(`${origin}/state`, { headers: currentDirectoryHeaders });
+  assert.equal(current.status, 200);
+  assert.equal((await current.json()).cwd, directories[1]);
+  const opened = await fetch(`${origin}/workspace`, { method: "POST", headers: currentDirectoryHeaders });
+  assert.equal(opened.status, 200);
+  assert.equal((await opened.json()).id, "new-id");
+  assert.deepEqual(openedProjects, [[directories[1], undefined]]);
   const searchUrl = `${origin}/search-messages?q=${encodeURIComponent("关键词")}`;
   assert.equal((await fetch(searchUrl)).status, 403);
   assert.equal((await fetch(`${origin}/search-messages`, { headers })).status, 400);
