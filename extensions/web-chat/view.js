@@ -114,6 +114,7 @@ let liveRound;
 let compactionRow;
 let selected;
 let follow = true;
+let lastScrollY = window.scrollY;
 let canSend = false;
 let canSteer = false;
 let canAbort = false;
@@ -586,6 +587,7 @@ function selectJumpRow(row) {
   row.node.focus({ preventScroll: true });
   row.node.scrollIntoView({ block: "start" });
   follow = false;
+  lastScrollY = window.scrollY;
 }
 
 questions.addEventListener("click", (event) => {
@@ -598,9 +600,23 @@ questions.addEventListener("click", (event) => {
 });
 updateIndex();
 
+function conversationEndOffset() {
+  return conversation.getBoundingClientRect().bottom - window.innerHeight;
+}
+
 function latest() {
   follow = true;
-  window.scrollBy(0, conversation.getBoundingClientRect().bottom - window.innerHeight);
+  window.scrollBy(0, conversationEndOffset());
+  lastScrollY = window.scrollY;
+}
+
+function updateScrollFollow() {
+  const y = window.scrollY;
+  if (y === lastScrollY) return; // Ignore the scroll event from our own jump to the end.
+  // Pause as soon as the user moves up, and resume only at the conversation end,
+  // not while scrolling through the history or the panel below it on narrow screens.
+  follow = y > lastScrollY && Math.abs(conversationEndOffset()) <= 2;
+  lastScrollY = y;
 }
 
 function followLatest() {
@@ -634,13 +650,13 @@ window.addEventListener("keydown", (event) => {
     break;
   }
 });
-window.addEventListener("scroll", () => {
-  // The history list can extend below the conversation; browsing it should not follow new replies.
-  const offset = conversation.getBoundingClientRect().bottom - window.innerHeight;
-  follow = offset < 80 && (offset > -80 || window.scrollY === 0);
-}, { passive: true });
-messages.addEventListener("load", followLatest, true);
+window.addEventListener("scroll", updateScrollFollow, { passive: true });
+messages.addEventListener("load", () => {
+  updateScrollFollow();
+  followLatest();
+}, true);
 tools.addEventListener("click", () => {
+  updateScrollFollow();
   const hidden = messages.classList.toggle("hide-tools");
   tools.setAttribute("aria-pressed", String(!hidden));
   tools.title = hidden ? "显示工具调用" : "隐藏工具调用";
@@ -895,6 +911,7 @@ async function refreshState() {
   let connectionStatus;
   let question;
   let controls;
+  let scrollAfterRefresh;
   let retry = true;
   const requested = workspace.selected;
   try {
@@ -943,6 +960,7 @@ async function refreshState() {
       updateExtensions(state.sessionId);
       const sessionChanged = sessionId !== state.sessionId;
       if (sessionChanged) changeSession(state.sessionId);
+      else updateScrollFollow(); // Sample before rendering grows the conversation or a queued scroll event fires.
       sessionName = state.name;
       question = state.question;
       controls = state;
@@ -974,8 +992,8 @@ async function refreshState() {
       }
       empty.hidden = rows.length > 0 || !!liveRow || !!compactionRow || state.busy || !!progress;
       if (!locateSearchMessage()) {
-        if (sessionChanged) latest();
-        else if (historyChanged || liveChanged || compactionChanged) followLatest();
+        if (sessionChanged) scrollAfterRefresh = latest;
+        else if (historyChanged || liveChanged || compactionChanged) scrollAfterRefresh = followLatest;
       }
     }
   } catch {
@@ -998,6 +1016,7 @@ async function refreshState() {
   status.hidden = connected;
   if (sentAt !== undefined && version > sentAt) sentAt = undefined;
   updateControls();
+  scrollAfterRefresh?.();
   if (!connected) {
     followUpdates(undefined);
     updateExtensions(undefined);
