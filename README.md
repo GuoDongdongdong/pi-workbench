@@ -7,7 +7,7 @@
 使用 Node.js 版 Pi（已验证 Pi 1.8.0），从 GitHub 安装指定版本：
 
 ```sh
-pi install git:github.com/GuoDongdongdong/pi-workbench@v0.1.3
+pi install https://github.com/GuoDongdongdong/pi-workbench.git
 ```
 
 `pi install` 只安装扩展。在 macOS 或 Windows 上，进入要管理的项目，启动交互式 Pi 并运行 `/web-chat`。未安装桌面启动器时，命令会询问是否安装；安装成功后，可以选择立即打开。已安装时，`/web-chat` 会打开工作台，并在左侧显示当前终端所在的项目（已移除的项目可手动重新添加）；如果本机服务已在运行，会复用该服务，不会重新安装。
