@@ -471,17 +471,18 @@ function updateHistory(history) {
     common++;
   }
   if (common === rows.length && common === history.length) return contentChanged;
-  let indexChanged = false;
+  let removedQuestion = false;
   for (const row of rows.splice(common)) {
     row.node.remove();
     row.metrics?.remove();
-    if (row.message.role === "user") indexChanged = true;
+    if (row.message.role === "user") removedQuestion = true;
   }
   let round = rows.at(-1)?.round ?? 0;
+  let hasNewQuestion = false;
   for (const message of history.slice(common)) {
     if (message.role === "user") {
       round++;
-      indexChanged = true;
+      hasNewQuestion = true;
     }
     const node = messageRow(message, round);
     const row = { message, node, round };
@@ -490,16 +491,16 @@ function updateHistory(history) {
     if (message.replyMetrics) updateReplyMetrics(row, message.replyMetrics);
   }
   if (selected && !selected.node.isConnected) selected = undefined;
-  if (indexChanged) {
+  if (removedQuestion || hasNewQuestion) {
     lastEditableRow = rows.findLast(({ message }) => message.role === "user");
     if (lastEditableRow) (lastEditableRow.node.querySelector(".message-actions") ?? lastEditableRow.node).append(editPromptButton);
     else editPromptButton.remove();
-    updateIndex();
+    updateIndex(hasNewQuestion);
   }
   return true;
 }
 
-function updateIndex() {
+function updateIndex(showLatest = false) {
   const scrollTop = questions.scrollTop;
   const wasAtLatest = questions.scrollHeight - scrollTop - questions.clientHeight <= 4;
   const items = document.createDocumentFragment();
@@ -534,7 +535,7 @@ function updateIndex() {
     items.append(hint);
   }
   questions.replaceChildren(items);
-  questions.scrollTop = wasAtLatest ? questions.scrollHeight : scrollTop;
+  questions.scrollTop = showLatest || wasAtLatest ? questions.scrollHeight : scrollTop;
 }
 
 index.addEventListener("toggle", () => {
