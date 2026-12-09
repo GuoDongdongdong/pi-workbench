@@ -1417,7 +1417,7 @@ sessionList.addEventListener("click", async (event) => {
   if (removeProject) {
     const cwd = removeProject.dataset.removeProject;
     if (!removeProject.disabled && window.confirm(`从工作台移除项目「${projectName(cwd)}」？\n不会删除文件或会话，也不会停止正在运行的任务。`)) {
-      if (workspace.removeDirectory(cwd)) sessionFeedback.textContent = "项目已移除，可以随时重新添加。";
+      workspace.removeDirectory(cwd);
     }
     return;
   }
