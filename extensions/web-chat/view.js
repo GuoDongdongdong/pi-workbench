@@ -304,6 +304,9 @@ new ResizeObserver(([{ target }]) => {
 new ResizeObserver(([{ target }]) => {
   document.documentElement.style.setProperty("--composer-height", `${target.offsetHeight}px`);
 }).observe(composer);
+new ResizeObserver(([{ target }]) => {
+  document.documentElement.style.setProperty("--usage-panel-height", `${target.offsetHeight}px`);
+}).observe(document.querySelector("#usage-panel"));
 
 index.open = sessionRail.open = !mobile.matches;
 mobile.addEventListener("change", ({ matches }) => { index.open = sessionRail.open = !matches; });

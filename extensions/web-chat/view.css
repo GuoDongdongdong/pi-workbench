@@ -322,7 +322,12 @@ dialog::backdrop { background: var(--scrim); }
 #message-search-panel .picker-header, .message-search-form, #message-search-feedback { flex: none; }
 #show-pending-question { margin-inline-start: auto; }
 @media (width > 1000px) {
-  :root:has(#message-search-panel:not([hidden])) .conversation-rail { width: var(--message-search-width); visibility: hidden; }
+  :root:has(#message-search-panel:not([hidden])) .conversation-rail { width: var(--message-search-width); }
+  :root:has(#message-search-panel:not([hidden])) #index { display: none; }
+  /* Search replaces the question index, not the usage panel anchored below it. */
+  #message-search-panel {
+    max-height: calc(100dvh - var(--header-height) - var(--usage-panel-height, 15rem) - max(.45rem, env(safe-area-inset-bottom)) - 1.2rem);
+  }
 }
 @media (width <= 1000px) {
   #message-search-panel { max-height: min(42dvh, calc(100dvh - var(--header-height) - 1.2rem)); }
