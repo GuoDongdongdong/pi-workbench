@@ -36,7 +36,12 @@ export function createWorkspace(ctx: Pick<ExtensionContext, "cwd" | "sessionMana
 	const cli = process.argv[1];
 	if (!cli) throw new Error("找不到 Pi CLI。请用 Node 版 Pi 启动工作台。");
 	const codexQuota = createCodexQuotaReader(ctx.modelRegistry);
-	const defaultProject = createProject(ctx.cwd, cli, codexQuota, ctx.sessionManager.getSessionDir());
+	const newSessionModelArgs = () => {
+		const models = ctx.modelRegistry.getAvailable().filter(({ id }) => id === "gpt-6.3-astra");
+		const model = models.find(({ provider }) => provider === "openai-codex") ?? models.find(({ provider }) => provider === "openai");
+		return model ? ["--model", `${model.provider}/${model.id}`] : [];
+	};
+	const defaultProject = createProject(ctx.cwd, cli, codexQuota, newSessionModelArgs, ctx.sessionManager.getSessionDir());
 	const projects = new Map([[directoryKey(ctx.cwd), defaultProject]]);
 	const busy = () => [...projects.values()].some((project) => project.busy());
 	const routes: WorkspaceHostRoutes = {
@@ -49,7 +54,7 @@ export function createWorkspace(ctx: Pick<ExtensionContext, "cwd" | "sessionMana
 			const key = directoryKey(cwd);
 			let project = projects.get(key);
 			if (!project) {
-				project = createProject(cwd, cli, codexQuota);
+				project = createProject(cwd, cli, codexQuota, newSessionModelArgs);
 				projects.set(key, project);
 			}
 			return project.routes;
@@ -58,7 +63,7 @@ export function createWorkspace(ctx: Pick<ExtensionContext, "cwd" | "sessionMana
 	return { routes, async stop() { await Promise.allSettled([...projects.values()].map((project) => project.stop())); } };
 }
 
-function createProject(cwd: string, cli: string, codexQuota: ReturnType<typeof createCodexQuotaReader>, configuredDir?: string) {
+function createProject(cwd: string, cli: string, codexQuota: ReturnType<typeof createCodexQuotaReader>, newSessionModelArgs: () => string[], configuredDir?: string) {
 	let storage = configuredDir || undefined;
 	const sessionDir = () => storage ??= SessionManager.create(cwd).getSessionDir();
 	const keyForCwd = directoryKey(cwd);
@@ -287,7 +292,7 @@ function createProject(cwd: string, cli: string, codexQuota: ReturnType<typeof c
 	async function startWorker(key: string, file?: string) {
 		if (closing) throw new Error("工作台正在关闭。");
 		const worker = createWorkspaceWorker(key, cli, cwd, [
-			"--session-dir", sessionDir(), ...(file ? ["--session", file] : ["--session-id", key]),
+			"--session-dir", sessionDir(), ...(file ? ["--session", file] : ["--session-id", key, ...newSessionModelArgs()]),
 			"-e", fileURLToPath(new URL("workspace-input.ts", import.meta.url)),
 		], () => {
 			if (active.get(key) === worker) active.delete(key);
