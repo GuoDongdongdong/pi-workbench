@@ -62,8 +62,10 @@ const sessionList = document.querySelector("#sessions");
 const messageSearchPanel = document.querySelector("#message-search-panel");
 const tokenCount = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 });
 const thinkingLevel = { off: "关", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最高" };
-const DEFAULT_EDITOR_KEYBINDINGS = { thinkingLower: "ArrowLeft", thinkingHigher: "ArrowRight" };
-const DEFAULT_APP_KEYBINDINGS = { jumpBack: "ArrowLeft", jumpForward: "ArrowRight" };
+const DEFAULT_APP_KEYBINDINGS = {
+  jumpBack: "ArrowLeft", jumpForward: "ArrowRight",
+  thinkingLower: "ArrowLeft", thinkingHigher: "ArrowRight",
+};
 const cost = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" });
 const mobile = matchMedia("(max-width: 700px)");
@@ -1127,6 +1129,17 @@ async function refreshState() {
   return retry ? 400 : undefined;
 }
 
+window.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229
+    || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+  const { thinkingLower, thinkingHigher } = DEFAULT_APP_KEYBINDINGS;
+  if (event.key !== thinkingLower && event.key !== thinkingHigher) return;
+  if (!canSend || !canSubmit() || workspace.selected !== sessionId) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) void changeThinking(event.key === thinkingLower ? "prev" : "next");
+}, { capture: true });
+
 promptInput.addEventListener("keydown", (event) => {
   // Some browsers report 229 when Enter confirms an IME candidate, even if isComposing is false.
   if (event.isComposing || event.keyCode === 229) return;
@@ -1137,15 +1150,6 @@ promptInput.addEventListener("keydown", (event) => {
   if (promptHistory.handleKey(event)) {
     event.preventDefault();
     commandMenu.close();
-    return;
-  }
-  const { thinkingLower, thinkingHigher } = DEFAULT_EDITOR_KEYBINDINGS;
-  if (!promptInput.value && !attachments.get(sessionId).length && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
-      && (event.key === thinkingLower || event.key === thinkingHigher)) {
-    if (canSend && canSubmit()) {
-      event.preventDefault();
-      if (!event.repeat) void changeThinking(event.key === thinkingLower ? "prev" : "next");
-    }
     return;
   }
   if (event.key !== "Enter" || event.shiftKey) return;
