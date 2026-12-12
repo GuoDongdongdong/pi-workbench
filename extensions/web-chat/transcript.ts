@@ -64,7 +64,7 @@ function questionNote(entry: SessionEntry): { kind: "question" | "answer"; text:
 
 function displayEntry(entry: SessionEntry): DisplayMessage[] {
 	if (entry.type === "compaction") {
-		return [{ id: entry.id, role: "note", label: "上下文压缩", blocks: displayBlocks("上下文压缩完成，旧消息仍可在网页中查看。") }];
+		return [{ id: entry.id, role: "note", label: "上下文压缩", blocks: displayBlocks("上下文压缩完成。") }];
 	}
 	if (entry.type === "branch_summary") {
 		return [{ id: entry.id, role: "note", label: "分支总结", blocks: displayBlocks(entry.summary) }];
