@@ -113,6 +113,8 @@ let leaf;
 let liveRow;
 let liveText;
 let liveRound;
+let selectionPointer;
+let pendingReply;
 let compactionRow;
 let selected;
 let follow = true;
@@ -640,8 +642,14 @@ function updateScrollFollow() {
   lastScrollY = y;
 }
 
+function selectingText(node) {
+  if (selectionPointer && node.contains(selectionPointer.target)) return true;
+  const selection = window.getSelection();
+  return selection && !selection.isCollapsed && selection.rangeCount > 0 && selection.getRangeAt(0).intersectsNode(node);
+}
+
 function followLatest() {
-  if (follow && !(document.activeElement === promptInput && promptInput.value)) latest();
+  if (follow && !selectingText(messages) && !(document.activeElement === promptInput && promptInput.value)) latest();
 }
 
 const latestButton = document.querySelector("#latest");
@@ -712,6 +720,7 @@ function changeSession(next) {
   modelPicker.close();
   if (sessionId !== undefined) {
     drafts.set(sessionId, promptHistory.draft());
+    pendingReply = undefined;
     updateHistory([]);
     updateLive(undefined);
     updateCompaction(undefined);
@@ -752,6 +761,45 @@ function updateCompaction(status) {
   }
   return true;
 }
+
+// Replacing Markdown destroys the browser's selection, even on the final
+// transition from a streaming row to history. Keep receiving snapshots, but
+// retain the last full history when subsequent polls only include live text.
+function renderReply({ history, promptVersions, live }) {
+  if (!history && pendingReply) {
+    history = pendingReply.history;
+    promptVersions ??= pendingReply.promptVersions;
+  }
+  if (liveRow && selectingText(liveRow)) {
+    pendingReply = { history, promptVersions, live };
+    return false;
+  }
+  pendingReply = undefined;
+  const changed = history && updateHistory(history);
+  if (history) renderPromptVersions(promptVersions ?? {});
+  return updateLive(live) || changed;
+}
+
+function resumeReply() {
+  if (pendingReply && !selectingText(liveRow) && renderReply(pendingReply)) {
+    updateControls();
+    if (!locateSearchMessage()) followLatest();
+  }
+}
+
+// Protect the anchor before the first non-collapsed selectionchange event.
+messages.addEventListener("pointerdown", (event) => {
+  if (event.isPrimary && event.button === 0) selectionPointer = { id: event.pointerId, target: event.target };
+});
+function finishSelection(event) {
+  if (event.type !== "blur" && event.pointerId !== selectionPointer?.id) return;
+  selectionPointer = undefined;
+  resumeReply();
+}
+window.addEventListener("pointerup", finishSelection, true);
+window.addEventListener("pointercancel", finishSelection, true);
+window.addEventListener("blur", finishSelection);
+document.addEventListener("selectionchange", resumeReply);
 
 function updateLive(message) {
   const text = message?.blocks.map((block) => block.text).join("\n");
@@ -992,10 +1040,8 @@ async function refreshState() {
         lastNotice = state.notice;
         if (lastNotice) error.textContent = lastNotice;
       }
-      const historyChanged = state.history && updateHistory(state.history);
-      if (state.history) renderPromptVersions(state.promptVersions ?? {});
+      const replyChanged = renderReply(state);
       leaf = state.leaf;
-      const liveChanged = updateLive(state.live);
       const compactionChanged = updateCompaction(state.compaction);
       playCompletion(state);
       if (!document.hidden && !state.busy && state.completionId && seenCompletions.get(sessionId) !== state.completionId) {
@@ -1012,9 +1058,9 @@ async function refreshState() {
         activityElapsed.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
       }
       empty.hidden = rows.length > 0 || !!liveRow || !!compactionRow || state.busy || !!progress;
-      if (!locateSearchMessage()) {
+      if (!pendingReply && !locateSearchMessage()) {
         if (sessionChanged) scrollAfterRefresh = latest;
-        else if (historyChanged || liveChanged || compactionChanged) scrollAfterRefresh = followLatest;
+        else if (replyChanged || compactionChanged) scrollAfterRefresh = followLatest;
       }
     }
   } catch {
