@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { ImageContent } from "@earendil-works/pi-ai";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { agentsFile, agentsLimit } from "./agents-file.ts";
 import { projectHeader } from "./project-directory.mjs";
 import { parseSessionRef, sessionRef } from "./session-ref.js";
 import type { SearchResults } from "./session-search.ts";
@@ -93,6 +95,7 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 				["/quota-view.js", "quota-view.js", "text/javascript"],
 				["/question-view.js", "question-view.js", "text/javascript"],
 				["/workspace-view.js", "workspace-view.js", "text/javascript"],
+				["/agents-view.js", "agents-view.js", "text/javascript"],
 				["/project-view.js", "project-view.js", "text/javascript"],
 				["/session-search-view.js", "session-search-view.js", "text/javascript"],
 				["/session-ref.js", "session-ref.js", "text/javascript"],
@@ -247,6 +250,30 @@ export async function startServer(token: string, host: WorkspaceHostRoutes, port
 	}
 
 	async function sessionRoute(req: IncomingMessage, res: ServerResponse, url: URL, workspace: WorkspaceRoutes, id: string | null, clientSessionId: (raw: string) => string, writeKey?: string) {
+		if (url.pathname === "/agents-file") {
+			const scope = url.searchParams.get("scope");
+			if (id !== null || (scope !== "global" && scope !== "project") || (scope === "project" && !req.headers[projectHeader])) return res.writeHead(400).end();
+			if (req.method !== "GET" && req.method !== "POST") return res.writeHead(405).end();
+			let edit;
+			if (req.method === "POST") {
+				const version = req.headers["x-pi-version"];
+				if (typeof version !== "string") return res.writeHead(400).end();
+				const chunks: Buffer[] = [];
+				let size = 0;
+				for await (const chunk of req) {
+					size += chunk.length;
+					if (size > agentsLimit) return json(res, { error: "文件不能超过 1 MiB。" }, 413);
+					chunks.push(chunk);
+				}
+				edit = { version, text: Buffer.concat(chunks).toString("utf8") };
+			}
+			try {
+				const result = agentsFile(scope === "global" ? getAgentDir() : workspace.cwd, edit);
+				return json(res, result, "error" in result ? 409 : 200);
+			} catch {
+				return json(res, { error: "无法读写 AGENTS.md，请检查权限和 UTF-8 编码。" }, 422);
+			}
+		}
 		if (url.pathname === "/workspace") {
 			if (req.method === "GET") return json(res, { sessions: await workspace.list() });
 			if (req.method !== "POST" && req.method !== "DELETE") return res.writeHead(403).end();

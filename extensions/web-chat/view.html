@@ -32,6 +32,7 @@
         <summary class="disclosure mobile-projects-toggle">项目列表</summary>
         <div id="session-content">
           <button id="add-project" class="quiet" type="button" aria-haspopup="dialog" disabled>＋ 添加项目</button>
+          <button id="open-agents" class="quiet" type="button" aria-haspopup="dialog">AGENTS.md</button>
           <p id="session-feedback" role="status"></p>
           <nav id="sessions" aria-label="项目列表" tabindex="-1"></nav>
         </div>
@@ -152,6 +153,18 @@
     <p id="message-search-feedback" role="status">搜索工作台中所有项目的会话正文。</p>
     <ul id="message-search-results" aria-label="匹配的消息"></ul>
   </aside>
+  <dialog id="agents-dialog" aria-labelledby="agents-title">
+    <div class="picker-header"><h2 id="agents-title">AGENTS.md</h2><button class="quiet" type="button">关闭</button></div>
+    <p>保存会直接写入本地文件。已打开的会话可能需要重新加载才能使用新指令。</p>
+    <div id="agents-files"></div>
+  </dialog>
+  <template id="agents-editor">
+    <section>
+      <h3></h3><code></code>
+      <textarea rows="9" spellcheck="false" disabled></textarea>
+      <div class="question-actions"><span role="status"></span><button class="primary" type="button" disabled>保存</button></div>
+    </section>
+  </template>
   <dialog id="project-dialog" aria-labelledby="project-title">
     <div class="picker-header"><h2 id="project-title">添加项目</h2></div>
     <form>

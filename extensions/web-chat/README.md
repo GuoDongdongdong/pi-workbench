@@ -76,6 +76,10 @@ node /path/to/pi-workbench/extensions/web-chat/install-launcher.mjs
 
 也可以用 `node /path/to/pi-workbench/extensions/web-chat/workspace.mjs start` 前台运行。只有 macOS 的 `workspace.mjs install` 提供可选登录自启。工作台只监听本机，授权链接不要分享。服务退出或电脑重启时，运行中的请求会停止；已写盘的历史仍可打开。
 
+### AGENTS.md
+
+点击左栏「AGENTS.md」查看、编辑或创建 Pi 全局配置目录（默认 `~/.pi/agent`）和当前项目根目录的 `AGENTS.md`。两份文件分别保存，不扫描父目录或子目录。仅支持不超过 1 MiB 的普通 UTF-8 文件。保存前会检查内容是否已被其他编辑器修改。
+
 ### 输入与命令
 
 点输入框右下角的回形针，或把图片拖到页面任意位置，即可添加到当前会话。拖入时页面会变暗，中央提示支持的格式和图片限制。待发送缩略图单独显示在输入框上方，点「×」可移除。按 Enter 可以只发图片，也可附带文字；输入斜杠命令不会发送附件。支持 PNG、JPEG、GIF、WebP、SVG。SVG 在浏览器中按原始尺寸转成 PNG 后预览和发送，不加载 SVG 引用的外部资源。工作台不限制图片张数、大小或分辨率；Pi 根据当前模型处理图片。如果 Pi 省略了图片，原因会显示在会话中。未发送的图片和文字草稿一样，按会话在当前标签页保留，刷新后不保留。

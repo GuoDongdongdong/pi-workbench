@@ -124,7 +124,10 @@ input[type="search"], #project-directory, .question-custom textarea, #tree-summa
 #session-content { padding: .1rem .2rem .6rem; }
 .mobile-projects-toggle { display: none; }
 #index > summary { width: 100%; min-height: 2.75rem; font-size: .9rem; font-weight: 700; padding-inline: .35rem; color: var(--muted); }
-#add-project { flex: none; align-self: flex-start; font-size: .875rem; }
+#agents-dialog { width: min(56rem, 94vw); }
+#agents-files code { overflow-wrap: anywhere; color: var(--muted); }
+#agents-files textarea { display: block; width: 100%; margin-block: .6rem; resize: vertical; padding: .75rem; font: .9rem/1.5 var(--mono); border: 1px solid var(--line); border-radius: .5rem; background: var(--page); }
+#open-agents, #add-project { flex: none; align-self: flex-start; font-size: .875rem; }
 .project-entry { position: relative; min-width: 0; }
 .project-group { min-width: 0; border-radius: .85rem; background: var(--rail); }
 .project-group[data-active] { box-shadow: inset 0 0 0 1px var(--accent); }

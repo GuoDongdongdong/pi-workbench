@@ -1,3 +1,4 @@
+import { createAgentsView } from "./agents-view.js";
 import { createAttachmentsView } from "./attachments-view.js";
 import { createRenameView } from "./rename-view.js";
 import { trackBrowserPage } from "./browser-presence.js";
@@ -199,6 +200,7 @@ createSessionSearchView(headers, () => groups.map(({ cwd }) => cwd), projectName
   requestPoll();
   return true;
 }, requestPoll);
+createAgentsView(headers, () => workspace.activeDirectory);
 createProjectView(headers, (cwd) => {
   workspace.addDirectory(cwd);
   expandProject(cwd);
