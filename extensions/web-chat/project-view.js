@@ -78,7 +78,8 @@ export function createProjectView(headers, onAdd) {
         return;
       }
       input.value = result.cwd;
-      feedback.textContent = "";
+      picker = undefined;
+      await addProject(result.cwd);
     } catch {
       if (picker === request) feedback.textContent = "未能选择文件夹，请重试或手动输入项目路径。";
     } finally {
@@ -89,14 +90,18 @@ export function createProjectView(headers, onAdd) {
       }
     }
   });
-  dialog.querySelector("form").addEventListener("submit", async (event) => {
+  dialog.querySelector("form").addEventListener("submit", (event) => {
     event.preventDefault();
+    return addProject(input.value);
+  });
+
+  async function addProject(cwd) {
     if (busy || picker) return;
     busy = true;
     updateControls();
     feedback.textContent = "正在检查项目路径…";
     try {
-      const response = await fetch("/state", { headers: projectHeaders(headers, input.value), signal: AbortSignal.timeout(5000) });
+      const response = await fetch("/state", { headers: projectHeaders(headers, cwd), signal: AbortSignal.timeout(5000) });
       const state = await response.json().catch(() => undefined);
       if (!response.ok || !state?.cwd) throw new Error(state?.error || "无法检查项目路径，请确认工作台已连接。");
       onAdd(state.cwd);
@@ -108,5 +113,5 @@ export function createProjectView(headers, onAdd) {
       updateControls();
       if (dialog.open) input.focus();
     }
-  });
+  }
 }

@@ -114,6 +114,7 @@ let liveRound;
 let compactionRow;
 let selected;
 let follow = true;
+let lastScrollY = window.scrollY;
 let canSend = false;
 let canSteer = false;
 let canAbort = false;
@@ -473,17 +474,18 @@ function updateHistory(history) {
     common++;
   }
   if (common === rows.length && common === history.length) return contentChanged;
-  let indexChanged = false;
+  let removedQuestion = false;
   for (const row of rows.splice(common)) {
     row.node.remove();
     row.metrics?.remove();
-    if (row.message.role === "user") indexChanged = true;
+    if (row.message.role === "user") removedQuestion = true;
   }
   let round = rows.at(-1)?.round ?? 0;
+  let hasNewQuestion = false;
   for (const message of history.slice(common)) {
     if (message.role === "user") {
       round++;
-      indexChanged = true;
+      hasNewQuestion = true;
     }
     const node = messageRow(message, round);
     const row = { message, node, round };
@@ -492,16 +494,16 @@ function updateHistory(history) {
     if (message.replyMetrics) updateReplyMetrics(row, message.replyMetrics);
   }
   if (selected && !selected.node.isConnected) selected = undefined;
-  if (indexChanged) {
+  if (removedQuestion || hasNewQuestion) {
     lastEditableRow = rows.findLast(({ message }) => message.role === "user");
     if (lastEditableRow) (lastEditableRow.node.querySelector(".message-actions") ?? lastEditableRow.node).append(editPromptButton);
     else editPromptButton.remove();
-    updateIndex();
+    updateIndex(hasNewQuestion);
   }
   return true;
 }
 
-function updateIndex() {
+function updateIndex(showLatest = false) {
   const scrollTop = questions.scrollTop;
   const wasAtLatest = questions.scrollHeight - scrollTop - questions.clientHeight <= 4;
   const items = document.createDocumentFragment();
@@ -536,7 +538,7 @@ function updateIndex() {
     items.append(hint);
   }
   questions.replaceChildren(items);
-  questions.scrollTop = wasAtLatest ? questions.scrollHeight : scrollTop;
+  questions.scrollTop = showLatest || wasAtLatest ? questions.scrollHeight : scrollTop;
 }
 
 index.addEventListener("toggle", () => {
@@ -589,6 +591,7 @@ function selectJumpRow(row) {
   row.node.focus({ preventScroll: true });
   row.node.scrollIntoView({ block: "start" });
   follow = false;
+  lastScrollY = window.scrollY;
 }
 
 questions.addEventListener("click", (event) => {
@@ -601,9 +604,23 @@ questions.addEventListener("click", (event) => {
 });
 updateIndex();
 
+function conversationEndOffset() {
+  return conversation.getBoundingClientRect().bottom - window.innerHeight;
+}
+
 function latest() {
   follow = true;
-  window.scrollBy(0, conversation.getBoundingClientRect().bottom - window.innerHeight);
+  window.scrollBy(0, conversationEndOffset());
+  lastScrollY = window.scrollY;
+}
+
+function updateScrollFollow() {
+  const y = window.scrollY;
+  if (y === lastScrollY) return; // Ignore the scroll event from our own jump to the end.
+  // Pause as soon as the user moves up, and resume only at the conversation end,
+  // not while scrolling through the history or the panel below it on narrow screens.
+  follow = y > lastScrollY && Math.abs(conversationEndOffset()) <= 2;
+  lastScrollY = y;
 }
 
 function followLatest() {
@@ -637,13 +654,13 @@ window.addEventListener("keydown", (event) => {
     break;
   }
 });
-window.addEventListener("scroll", () => {
-  // The history list can extend below the conversation; browsing it should not follow new replies.
-  const offset = conversation.getBoundingClientRect().bottom - window.innerHeight;
-  follow = offset < 80 && (offset > -80 || window.scrollY === 0);
-}, { passive: true });
-messages.addEventListener("load", followLatest, true);
+window.addEventListener("scroll", updateScrollFollow, { passive: true });
+messages.addEventListener("load", () => {
+  updateScrollFollow();
+  followLatest();
+}, true);
 tools.addEventListener("click", () => {
+  updateScrollFollow();
   const hidden = messages.classList.toggle("hide-tools");
   tools.setAttribute("aria-pressed", String(!hidden));
   tools.title = hidden ? "显示工具调用" : "隐藏工具调用";
@@ -898,6 +915,7 @@ async function refreshState() {
   let connectionStatus;
   let question;
   let controls;
+  let scrollAfterRefresh;
   let retry = true;
   const requested = workspace.selected;
   try {
@@ -946,6 +964,7 @@ async function refreshState() {
       updateExtensions(state.sessionId);
       const sessionChanged = sessionId !== state.sessionId;
       if (sessionChanged) changeSession(state.sessionId);
+      else updateScrollFollow(); // Sample before rendering grows the conversation or a queued scroll event fires.
       sessionName = state.name;
       question = state.question;
       controls = state;
@@ -977,8 +996,8 @@ async function refreshState() {
       }
       empty.hidden = rows.length > 0 || !!liveRow || !!compactionRow || state.busy || !!progress;
       if (!locateSearchMessage()) {
-        if (sessionChanged) latest();
-        else if (historyChanged || liveChanged || compactionChanged) followLatest();
+        if (sessionChanged) scrollAfterRefresh = latest;
+        else if (historyChanged || liveChanged || compactionChanged) scrollAfterRefresh = followLatest;
       }
     }
   } catch {
@@ -1001,6 +1020,7 @@ async function refreshState() {
   status.hidden = connected;
   if (sentAt !== undefined && version > sentAt) sentAt = undefined;
   updateControls();
+  scrollAfterRefresh?.();
   if (!connected) {
     followUpdates(undefined);
     updateExtensions(undefined);
@@ -1401,7 +1421,7 @@ sessionList.addEventListener("click", async (event) => {
   if (removeProject) {
     const cwd = removeProject.dataset.removeProject;
     if (!removeProject.disabled && window.confirm(`从工作台移除项目「${projectName(cwd)}」？\n不会删除文件或会话，也不会停止正在运行的任务。`)) {
-      if (workspace.removeDirectory(cwd)) sessionFeedback.textContent = "项目已移除，可以随时重新添加。";
+      workspace.removeDirectory(cwd);
     }
     return;
   }
