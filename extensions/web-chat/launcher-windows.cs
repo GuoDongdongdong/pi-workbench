@@ -60,10 +60,10 @@ internal sealed class WorkbenchLauncher : ApplicationContext
         var script = settings["PiWorkspaceScript"];
         var project = settings["PiProjectDirectory"];
         var cli = settings["PiCLI"];
-        if (!File.Exists(node) || !File.Exists(script) || !Directory.Exists(project) || !File.Exists(cli))
+        if (!File.Exists(node) || !File.Exists(script) || !Directory.Exists(project))
             throw new InvalidOperationException("启动器路径已失效，请从项目目录重新安装。");
 
-        var info = new ProcessStartInfo(node, Quote(script) + " " + mode + (mode == "app" ? " " + Quote(cli) : ""));
+        var info = new ProcessStartInfo(node, Quote(script) + " " + mode + (mode == "app" && !String.IsNullOrEmpty(cli) ? " " + Quote(cli) : ""));
         info.WorkingDirectory = project;
         info.UseShellExecute = false;
         info.CreateNoWindow = true;

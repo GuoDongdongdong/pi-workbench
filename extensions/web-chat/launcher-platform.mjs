@@ -3,7 +3,6 @@ import { constants } from "node:fs";
 import { access, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { directoryKey } from "./project-directory.mjs";
@@ -36,11 +35,15 @@ async function findRunningPi(entry) {
   }
 }
 
-export async function findPi({ currentEntry, platform = process.platform, path = process.env.PATH ?? "", separator = delimiter } = {}) {
-  const running = await findRunningPi(currentEntry);
-  if (running) return running;
-  for (const dir of path.split(separator).filter(Boolean)) {
-    const directory = resolve(dir.replace(/^"(.*)"$/, "$1"));
+export async function findPi({ currentEntry, savedCli, platform = process.platform, path = process.env.PATH ?? "", separator = delimiter, appData = process.env.APPDATA } = {}) {
+  // Older Windows launchers carry the PATH from installation; also check npm's default global location.
+  const directories = path.split(separator).filter(Boolean);
+  if (platform === "win32" && appData) directories.push(join(appData, "npm"));
+  // Prefer the installed distribution even when /web-chat was invoked from a source checkout.
+  let pathExecutable;
+  for (const dir of directories) {
+    const directory = dir.replace(/^"(.*)"$/, "$1");
+    if (!isAbsolute(directory)) continue;
     if (platform === "win32") {
       // npm global installs place the package beside pi.cmd; local installs use node_modules/.bin.
       const packageDir = basename(directory).toLowerCase() === ".bin"
@@ -49,22 +52,27 @@ export async function findPi({ currentEntry, platform = process.platform, path =
       try {
         const manifest = JSON.parse(await readFile(join(packageDir, "package.json"), "utf8"));
         const entry = manifest.bin?.pi;
-        if (typeof entry !== "string" || !nodeScript.test(entry)) continue;
+        if (manifest.name !== packageName || typeof entry !== "string" || !nodeScript.test(entry)) continue;
         const cli = resolve(packageDir, entry);
         await access(cli, constants.R_OK);
         return cli;
       } catch { /* Search the rest of PATH. */ }
     } else {
-      const cli = join(directory, "pi");
-      try { await access(cli, constants.X_OK); return cli; } catch { /* Search the rest of PATH. */ }
+      const executable = join(directory, "pi");
+      try { await access(executable, constants.X_OK); } catch { continue; }
+      const cli = await findRunningPi(executable);
+      if (cli) return cli;
+      pathExecutable ??= executable;
     }
   }
-  if (platform === "win32") {
-    // PowerShell functions are not on PATH; a built checkout already has the same Node CLI.
-    const cli = fileURLToPath(new URL("../../../packages/coding-agent/dist/bundle/cli.js", import.meta.url));
-    try { await access(cli, constants.R_OK); return cli; } catch { /* The checkout may not have been built. */ }
+  if (pathExecutable) return pathExecutable;
+  const running = await findRunningPi(currentEntry);
+  if (running) return running;
+  if (savedCli && isAbsolute(savedCli)) {
+    try { await access(savedCli, platform === "win32" || nodeScript.test(savedCli) ? constants.R_OK : constants.X_OK); return savedCli; }
+    catch { /* The launcher’s saved installation is no longer available. */ }
   }
-  throw new Error("找不到 Pi 的 Node.js CLI。如果从源码启动 Pi，请先在 Pi 源码仓库构建 CLI，再运行 /web-chat；也可以用 npm 安装 @earendil-works/pi-coding-agent 并将 npm 的命令目录加入 PATH。");
+  throw new Error("找不到 Pi 的 Node.js CLI。请安装官方 @earendil-works/pi-coding-agent，并将 npm 的命令目录加入 PATH。");
 }
 
 export function macLauncherPath() {

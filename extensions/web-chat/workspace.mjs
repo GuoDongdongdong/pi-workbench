@@ -81,7 +81,7 @@ async function takeOverLoginService(signal) {
 }
 
 async function start(signal) {
-  const executable = process.argv[3] ?? await findPi();
+  const configuredCli = process.argv[3];
   const host = fileURLToPath(new URL("./workspace-host.ts", import.meta.url));
   const lifetime = new AbortController();
   const stop = () => lifetime.abort();
@@ -89,7 +89,11 @@ async function start(signal) {
   process.once("SIGTERM", stop);
   const shutdown = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   try {
-    while (!shutdown.aborted && await runHost(executable, host, shutdown)) { /* Wait for each host to exit before restarting. */ }
+    while (!shutdown.aborted) {
+      // The desktop launcher passes its saved CLI for compatibility, not as an override of installed Pi.
+      const executable = mode === "app" ? await findPi({ savedCli: configuredCli }) : configuredCli ?? await findPi();
+      if (shutdown.aborted || !await runHost(executable, host, shutdown)) break;
+    }
   } finally {
     process.removeListener("SIGINT", stop);
     process.removeListener("SIGTERM", stop);

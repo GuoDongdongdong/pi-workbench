@@ -14,7 +14,7 @@ pi install https://github.com/GuoDongdongdong/pi-workbench.git
 
 升级扩展后，等会话空闲再在网页输入 `/reload`，或完整退出并重新打开工作台。只刷新浏览器不会让仍在运行的服务加载新网页资源。
 
-`/web-chat` 安装时优先复用当前 Pi 的 Node.js CLI，不要求把 PowerShell 函数或本地构建加入 `PATH`。如果是直接从 Pi 源码启动，请先在 Pi 源码仓库运行 `npm run build`，生成 `packages/coding-agent/dist/bundle/cli.js`。
+工作台默认使用已安装的官方 Pi CLI，即使是从本地源码版 Pi 运行 `/web-chat`。Windows 在 `PATH` 和 npm 默认全局目录中查找 `@earendil-works/pi-coding-agent`。找不到已安装的版本时，才回退到当前或启动器保存的可用 CLI。
 
 也可以双击启动器来打开独立工作台。退出或重载终端 Pi 不会关闭工作台。网页位于 `http://localhost:3142`，只监听本机。若端口已被其他工作台占用，请先结束旧实例，不要同时写同一个会话文件。
 
@@ -31,6 +31,14 @@ node /path/to/pi-workbench/extensions/web-chat/install-launcher.mjs
 ```
 
 也可用 `workspace.mjs start` 前台运行。更多细节见[工作台功能说明](extensions/web-chat/README.md)。安装 Pi 包不会安装桌面应用，不会注册登录自启，也不会打开本机端口。
+
+## 选择 GPT-6.3 Astra
+
+终端和网页的 `/model` 都使用 Pi 的模型列表。先在 CMD 运行 `pi update --models` 刷新目录，再运行 `pi --list-models gpt-6.3-astra` 检查是否已收录。
+
+如果尚未收录，可使用 [GPT-6.3 Astra 配置示例](examples/models.gpt-6.3-astra.json)：在 Windows 上将其保存为 `%USERPROFILE%\.pi\agent\models.json`（若设置了 `PI_CODING_AGENT_DIR`，则用该目录）。已有 `models.json` 时，只把示例条目追加到 `providers.openai.models`，不要覆盖其他配置。如果 `openai` 已被配置为代理，请先确认代理支持该模型；示例使用 OpenAI 官方端点。
+
+通过 Pi 的 `/login` 登录 OpenAI 后，用 `/model openai/gpt-6.3-astra` 切换。正在运行的工作台如果没看到新模型，等任务空闲后执行 `/reload`。Codex 客户端可选不代表 Pi 当前登录的账号或工作区也能调用；如果切换成功但请求被拒绝，请确认 Pi 登录的账号及工作区与 Codex 一致。
 
 ## 项目
 

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "openai": {
+      "models": [
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "api": "openai-responses",
+          "baseUrl": "https://api.openai.com/v1",
+          "reasoning": true,
+          "thinkingLevelMap": { "off": null, "minimal": null, "xhigh": "xhigh", "max": "max" },
+          "input": ["text", "image"],
+          "contextWindow": 272000,
+          "maxTokens": 128000,
+          "cost": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10 },
+          "compat": { "supportsLongCacheRetention": false }
+        }
+      ]
+    }
+  }
+}

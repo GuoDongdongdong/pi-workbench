@@ -32,9 +32,8 @@ export default function workspaceExtension(pi: ExtensionAPI) {
 }
 
 export function createWorkspace(ctx: Pick<ExtensionContext, "cwd" | "sessionManager" | "modelRegistry">, notifyRestart: () => void) {
-	// In the Pi checkout, use the built worker so repository RPC changes are available to the workbench.
-	const builtCli = fileURLToPath(new URL("../../../packages/coding-agent/dist/bundle/cli.js", import.meta.url));
-	const cli = existsSync(builtCli) ? builtCli : process.argv[1];
+	// Workers must use the same Pi installation as the host, including its model registry implementation.
+	const cli = process.argv[1];
 	if (!cli) throw new Error("找不到 Pi CLI。请用 Node 版 Pi 启动工作台。");
 	const codexQuota = createCodexQuotaReader(ctx.modelRegistry);
 	const defaultProject = createProject(ctx.cwd, cli, codexQuota, ctx.sessionManager.getSessionDir());
