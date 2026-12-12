@@ -1,4 +1,6 @@
 const directoryHeader = "x-pi-workbench-directory";
+export const orderKey = "pi.workbench.project-order";
+export const collapsedKey = "pi.workbench.collapsed-projects";
 export const recentKey = "pi.workbench.recent-directories";
 export const removedKey = "pi.workbench.removed-projects";
 export const requestedDirectory = new URLSearchParams(location.search).get("cwd");
@@ -7,7 +9,7 @@ export function projectHeaders(headers, cwd) {
   return cwd == null ? { ...headers } : { ...headers, [directoryHeader]: encodeURIComponent(cwd) };
 }
 
-function readDirectories(key) {
+export function readDirectories(key) {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "[]");
     if (Array.isArray(saved)) return saved.filter((path) => typeof path === "string" && path);
@@ -18,14 +20,16 @@ function readDirectories(key) {
 export const recentDirectories = () => readDirectories(recentKey);
 export const removedDirectories = () => readDirectories(removedKey);
 
-export function rememberRemovedDirectories(paths) {
-  try { localStorage.setItem(removedKey, JSON.stringify([...paths])); } catch { /* Optional. */ }
+export function saveDirectories(key, paths) {
+  try { localStorage.setItem(key, JSON.stringify([...paths])); } catch { /* Optional. */ }
 }
+
+export const rememberRemovedDirectories = (paths) => saveDirectories(removedKey, paths);
 
 export function rememberDirectory(cwd) {
   const saved = recentDirectories();
   if (saved.includes(cwd)) return;
-  try { localStorage.setItem(recentKey, JSON.stringify([...saved, cwd])); } catch { /* Optional. */ }
+  saveDirectories(recentKey, [...saved, cwd]);
 }
 
 export function createProjectView(headers, onAdd) {

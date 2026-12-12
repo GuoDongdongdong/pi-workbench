@@ -13,7 +13,7 @@ import { createLiveUpdates } from "./live-updates.js";
 import { readLocalAccessToken } from "./local-access.js";
 import { renderMarkdown } from "./markdown-view.js";
 import { createModelPicker } from "./model-picker.js";
-import { createProjectView, projectHeaders, requestedDirectory } from "./project-view.js";
+import { collapsedKey, createProjectView, projectHeaders, readDirectories, requestedDirectory, saveDirectories } from "./project-view.js";
 import { createPromptHistory } from "./prompt-history.js";
 import { createQuestionView } from "./question-view.js";
 import { createQuotaView } from "./quota-view.js";
@@ -101,7 +101,9 @@ const promptHistory = createPromptHistory(promptInput, () => rows
 const drafts = new Map();
 const projectDrafts = new Map();
 let previousProject;
-const collapsedProjects = new Set();
+let collapsedProjects = new Set(readDirectories(collapsedKey));
+let draggedProject;
+let dropEntry;
 const sessionFavorites = new Map();
 const jumpHistory = { entries: [null], cursor: 0 }; // null is the moving end of the conversation.
 let favorites = new Set();
@@ -1271,6 +1273,8 @@ function endpoint(action, target) {
 }
 
 function renderSessions() {
+  // Polling must not replace the drag source before drop or dragend.
+  if (draggedProject) return;
   const list = document.createDocumentFragment();
   const currentId = workspace.selected;
   const active = workspace.activeDirectory;
@@ -1297,7 +1301,8 @@ function renderSessions() {
     group.open = !collapsedProjects.has(cwd);
     const summary = document.createElement("summary");
     summary.className = "disclosure";
-    summary.title = cwd;
+    summary.draggable = groups.length > 1;
+    summary.title = summary.draggable ? `${cwd}\n拖动调整项目顺序` : cwd;
     summary.dataset.projectSummary = cwd;
     const name = document.createElement("strong");
     name.className = "project-name";
@@ -1417,8 +1422,15 @@ function projectName(cwd) {
   return cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd;
 }
 
+function setCollapsed(cwd, collapsed) {
+  if (collapsedProjects.has(cwd) === collapsed) return;
+  if (collapsed) collapsedProjects.add(cwd);
+  else collapsedProjects.delete(cwd);
+  saveDirectories(collapsedKey, collapsedProjects);
+}
+
 function expandProject(cwd) {
-  collapsedProjects.delete(cwd);
+  setCollapsed(cwd, false);
   const group = [...sessionList.querySelectorAll(".project-group")].find((item) => item.dataset.project === cwd);
   if (group) group.open = true;
 }
@@ -1428,9 +1440,54 @@ picker.addEventListener("close", () => sessionRail.append(sessionContent));
 picker.addEventListener("cancel", (event) => { if (switchingHere) event.preventDefault(); });
 sessionList.addEventListener("toggle", ({ target }) => {
   if (!target.matches(".project-group")) return;
-  if (target.open) collapsedProjects.delete(target.dataset.project);
-  else collapsedProjects.add(target.dataset.project);
+  setCollapsed(target.dataset.project, !target.open);
 }, true);
+window.addEventListener("storage", (event) => {
+  if (event.key !== collapsedKey) return;
+  collapsedProjects = new Set(readDirectories(collapsedKey));
+  for (const group of sessionList.querySelectorAll(".project-group")) {
+    group.open = !collapsedProjects.has(group.dataset.project);
+  }
+});
+
+function clearDropEntry() {
+  if (dropEntry) delete dropEntry.dataset.drop;
+  dropEntry = undefined;
+}
+
+sessionList.addEventListener("dragstart", (event) => {
+  const summary = event.target.closest("summary[data-project-summary]");
+  if (!summary) return;
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("application/x-pi-project", "move");
+  draggedProject = summary;
+});
+sessionList.addEventListener("dragover", (event) => {
+  if (!draggedProject) return;
+  const entry = event.target.closest(".project-entry");
+  if (entry !== dropEntry) clearDropEntry();
+  if (!entry || entry.contains(draggedProject)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  dropEntry = entry;
+  const below = draggedProject.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING;
+  entry.dataset.drop = below ? "after" : "before";
+});
+sessionList.addEventListener("dragleave", (event) => {
+  if (!sessionList.contains(event.relatedTarget)) clearDropEntry();
+});
+sessionList.addEventListener("drop", (event) => {
+  if (!draggedProject) return;
+  event.preventDefault();
+  const target = event.target.closest(".project-entry")?.querySelector(".project-group");
+  if (target) workspace.moveDirectory(draggedProject.dataset.projectSummary, target.dataset.project);
+});
+sessionList.addEventListener("dragend", () => {
+  if (!draggedProject) return;
+  clearDropEntry();
+  draggedProject = undefined;
+  renderSessions();
+});
 sessionList.addEventListener("click", async (event) => {
   const removeProject = event.target.closest("button[data-remove-project]");
   if (removeProject) {

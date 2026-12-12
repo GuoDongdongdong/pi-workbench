@@ -132,6 +132,9 @@ input[type="search"], #project-directory, .question-custom textarea, #tree-summa
   display: flex; gap: .4rem; min-height: 3.45rem; padding: .35rem 5.6rem .35rem .8rem;
   border-radius: .85rem; background: var(--chrome); color: var(--muted);
 }
+.project-group > summary[draggable="true"] { cursor: grab; user-select: none; }
+.project-entry[data-drop="before"] { box-shadow: 0 -3px var(--accent); }
+.project-entry[data-drop="after"] { box-shadow: 0 3px var(--accent); }
 .project-group[data-active] > summary { color: var(--accent); }
 .project-group[open] > summary { border-block-end: 1px solid var(--line); border-end-start-radius: 0; border-end-end-radius: 0; }
 .project-group > summary::after { flex: none; }

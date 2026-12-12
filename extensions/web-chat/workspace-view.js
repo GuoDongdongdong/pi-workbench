@@ -1,4 +1,4 @@
-import { projectHeaders, recentDirectories, recentKey, rememberDirectory, removedDirectories, removedKey, rememberRemovedDirectories } from "./project-view.js";
+import { orderKey, readDirectories, saveDirectories, projectHeaders, recentDirectories, recentKey, rememberDirectory, removedDirectories, removedKey, rememberRemovedDirectories } from "./project-view.js";
 import { parseSessionRef, sessionRef } from "./session-ref.js";
 
 export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
@@ -9,8 +9,19 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
   let activeDirectory;
   let selected;
 
+  let order = readDirectories(orderKey);
+
+  function orderedDirectories() {
+    const paths = new Set(order.filter((cwd) => projects.has(cwd)));
+    for (const cwd of projects.keys()) paths.add(cwd);
+    return [...paths];
+  }
+
   function publish() {
-    onGroups([...projects.values()].map(({ cwd, sessions, loaded, error }) => ({ cwd, sessions, loaded, error })));
+    onGroups(orderedDirectories().map((cwd) => {
+      const { sessions, loaded, error } = projects.get(cwd);
+      return { cwd, sessions, loaded, error };
+    }));
   }
 
   function add(cwd) {
@@ -59,6 +70,11 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
   }
 
   window.addEventListener("storage", (event) => {
+    if (event.key === orderKey) {
+      order = readDirectories(orderKey);
+      if (initialized) publish();
+      return;
+    }
     if (!initialized || (event.key !== recentKey && event.key !== removedKey)) return;
     removed = new Set(removedDirectories());
     reconcile();
@@ -91,6 +107,15 @@ export function createWorkspaceView(headers, onSelect, onFeedback, onGroups) {
       if (!activeDirectory) showSelection(cwd, undefined);
       publish();
       this.tick();
+    },
+    moveDirectory(cwd, target) {
+      if (cwd === target || !projects.has(cwd) || !projects.has(target)) return;
+      order = orderedDirectories();
+      const destination = order.indexOf(target);
+      order.splice(order.indexOf(cwd), 1);
+      order.splice(destination, 0, cwd);
+      saveDirectories(orderKey, order);
+      publish();
     },
     removeDirectory(cwd) {
       if (!projects.has(cwd)) return false;
