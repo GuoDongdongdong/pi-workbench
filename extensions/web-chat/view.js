@@ -99,6 +99,7 @@ const promptHistory = createPromptHistory(promptInput, () => rows
   .map(({ message }) => message.blocks.filter(({ type }) => type === "text").map(({ text }) => text).join("\n"))
   .filter((text) => text.trim()));
 const drafts = new Map();
+const readingPositions = new Map();
 const projectDrafts = new Map();
 let previousProject;
 let collapsedProjects = new Set(readDirectories(collapsedKey));
@@ -244,6 +245,7 @@ const confirmDelete = createDeleteView(headers, (target) => target.fromList || (
       updateControls();
     }
     drafts.delete(id);
+    readingPositions.delete(id);
     attachments.forget(id);
     seenCompletions.delete(id);
     workspace.forget(id);
@@ -642,6 +644,37 @@ function updateScrollFollow() {
   lastScrollY = y;
 }
 
+function rememberReadingPosition() {
+  updateScrollFollow();
+  if (follow) {
+    readingPositions.delete(sessionId);
+    return;
+  }
+  // Anchor to a message so changes above it don't shift the reading position.
+  const top = document.querySelector(".topbar").getBoundingClientRect().bottom;
+  const anchor = rows.find(({ node }) => node.getBoundingClientRect().bottom > top);
+  readingPositions.set(sessionId, {
+    id: anchor?.message.id,
+    offset: anchor && anchor.node.getBoundingClientRect().top - top,
+    scrollY: window.scrollY,
+  });
+}
+
+function restoreReadingPosition() {
+  const position = readingPositions.get(sessionId);
+  if (!position) return latest();
+  follow = false;
+  const anchor = position.id !== undefined && findJumpRow(position.id);
+  if (anchor) {
+    const top = document.querySelector(".topbar").getBoundingClientRect().bottom;
+    window.scrollBy(0, anchor.node.getBoundingClientRect().top - top - position.offset);
+  } else {
+    // Streaming replies may have become history or the branch may have changed.
+    window.scrollTo(0, position.scrollY);
+  }
+  lastScrollY = window.scrollY;
+}
+
 function selectingText(node) {
   if (selectionPointer && node.contains(selectionPointer.target)) return true;
   const selection = window.getSelection();
@@ -719,6 +752,7 @@ function changeSession(next) {
   treeView.close();
   modelPicker.close();
   if (sessionId !== undefined) {
+    rememberReadingPosition();
     drafts.set(sessionId, promptHistory.draft());
     pendingReply = undefined;
     updateHistory([]);
@@ -1059,7 +1093,7 @@ async function refreshState() {
       }
       empty.hidden = rows.length > 0 || !!liveRow || !!compactionRow || state.busy || !!progress;
       if (!pendingReply && !locateSearchMessage()) {
-        if (sessionChanged) scrollAfterRefresh = latest;
+        if (sessionChanged) scrollAfterRefresh = restoreReadingPosition;
         else if (replyChanged || compactionChanged) scrollAfterRefresh = followLatest;
       }
     }
