@@ -53,7 +53,7 @@ export async function searchSavedSession(path: string, id: string, cwd: string, 
 			if (message?.role === "user" || message?.role === "assistant") {
 				const parts: string[] = typeof message.content === "string" ? [message.content] : Array.isArray(message.content)
 					? message.content.flatMap((block: { type?: string; text?: string } | null) => block?.type === "text" && typeof block.text === "string" ? [block.text] : []) : [];
-				if (message.role === "assistant" && typeof message.errorMessage === "string") parts.push(message.errorMessage);
+				if (message.role === "assistant" && message.stopReason !== "aborted" && typeof message.errorMessage === "string") parts.push(message.errorMessage);
 				hit = matchMessage(entry.id, message.role, parts.join(" "), term);
 			}
 			nodes.set(entry.id, { parent: entry.parentId, hit });

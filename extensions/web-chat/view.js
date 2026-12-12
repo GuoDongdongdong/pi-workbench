@@ -248,6 +248,17 @@ const confirmDelete = createDeleteView(headers, (target) => target.fromList || (
   });
 stopRun.addEventListener("click", abortRun);
 stopQuestionRun.addEventListener("click", abortRun);
+window.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing || event.repeat || !event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+    || event.key.toLowerCase() !== "c" || !canAbort || !activeJumpSession() || switchingHere || openingWorkspace) return;
+  // Preserve native copy, including selections inside form controls.
+  const field = document.activeElement;
+  if (window.getSelection()?.toString() || ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+    && field.selectionStart !== field.selectionEnd)) return;
+  if (document.querySelector("dialog[open]:not(#question-dialog)")) return;
+  event.preventDefault();
+  void abortRun();
+});
 
 async function abortRun() {
   const target = sessionId;
@@ -464,6 +475,10 @@ function updateHistory(history) {
       || message.answers.some((text, index) => text !== previous.answers[index])
     )) {
       renderExchange(row.node.querySelector(".exchange-pairs"), message);
+      contentChanged = true;
+    }
+    if (previous.label !== message.label) {
+      row.node.querySelector(".message-label").textContent = messageLabel(message, row.round);
       contentChanged = true;
     }
     if (previous.replyMetrics !== message.replyMetrics) {

@@ -249,6 +249,7 @@
     <form>
       <label for="edit-prompt-text" class="sr-only">修改后的提问</label>
       <textarea id="edit-prompt-text" rows="5" autofocus></textarea>
+      <small>Enter 提交，Shift + Enter 换行。</small>
       <p id="edit-prompt-feedback" role="status"></p>
       <div class="question-actions">
         <button id="cancel-edit-prompt" class="quiet" type="button">取消</button>
@@ -306,7 +307,8 @@
     </div>
     <h3>对话输入</h3>
     <dl>
-      <dt><kbd>Enter</kbd></dt><dd>发送消息；Pi 工作时发送补充指示。</dd>
+      <dt><kbd>Enter</kbd></dt><dd>发送消息；Pi 工作时发送补充指示；编辑提问时提交修改。</dd>
+      <dt><kbd>Ctrl</kbd> + <kbd>C</kbd></dt><dd>终止当前会话的任务；选中文字时仍为复制。</dd>
       <dt><kbd>Shift</kbd> + <kbd>Enter</kbd></dt><dd>换行。</dd>
       <dt><kbd>↑</kbd> / <kbd>↓</kbd></dt><dd>光标位于输入框开头时，按 ↑ 回看本会话的历史提问；按 ↓ 回到较新的提问或原草稿。</dd>
       <dt><kbd>←</kbd> / <kbd>→</kbd></dt><dd>会话空闲且输入框为空时，循环切换思考等级。</dd>

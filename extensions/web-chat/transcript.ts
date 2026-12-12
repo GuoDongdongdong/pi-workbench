@@ -13,6 +13,7 @@ export const replyMetricsEntryType = "web-chat:reply-metrics";
 export function displayBranch(branch: readonly SessionEntry[]): DisplayMessage[] {
 	const rows: DisplayMessage[] = [];
 	const replies = new Map<string, DisplayMessage>();
+	let prompt: DisplayMessage | undefined;
 	let exchange: Extract<DisplayMessage, { role: "exchange" }> | undefined;
 	for (const entry of branch) {
 		const item = questionNote(entry);
@@ -44,7 +45,11 @@ export function displayBranch(branch: readonly SessionEntry[]): DisplayMessage[]
 			}
 			continue;
 		}
+		if (prompt && entry.type === "message" && entry.message.role === "assistant" && entry.message.stopReason === "aborted") {
+			prompt.label = "你（主动终止）";
+		}
 		for (const row of displayEntry(entry)) {
+			if (row.role === "user") prompt = row;
 			rows.push(row);
 			if (row.role === "assistant") replies.set(row.id, row);
 		}
@@ -108,8 +113,9 @@ function displayEntry(entry: SessionEntry): DisplayMessage[] {
 
 export function displayReply(message: Extract<AgentMessage, { role: "assistant" }>, id: string): DisplayMessage | undefined {
 	const blocks = displayBlocks(message.content.filter((block) => block.type === "text"));
-	if (message.errorMessage) blocks.push({ type: "text", text: message.errorMessage });
-	if (message.stopReason === "aborted") blocks.push({ type: "text", text: "[已停止]" });
+	if (message.stopReason === "aborted") {
+		if (!blocks.some((block) => block.type === "text" && block.text.trim())) return;
+	} else if (message.errorMessage) blocks.push({ type: "text", text: message.errorMessage });
 	return blocks.length ? { id, role: "assistant", label: "Pi", blocks } : undefined;
 }
 

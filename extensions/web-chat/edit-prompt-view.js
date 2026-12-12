@@ -11,7 +11,14 @@ export function createEditPromptView(headers, isCurrent, isRunning) {
 
   cancel.addEventListener("click", () => dialog.close());
   dialog.addEventListener("cancel", (event) => { if (pending) event.preventDefault(); });
-  dialog.querySelector("form").addEventListener("submit", async (event) => {
+  const form = dialog.querySelector("form");
+  input.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.key !== "Enter"
+      || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    event.preventDefault();
+    if (!event.repeat && !pending && !confirm.disabled) form.requestSubmit(confirm);
+  });
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (confirm.disabled) return;
     if (!isCurrent(target)) {
